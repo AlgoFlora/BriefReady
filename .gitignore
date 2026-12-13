@@ -1,0 +1,27 @@
+# Dependencies and generated files
+node_modules/
+.next/
+.next-release/
+out/
+next-env.d.ts
+*.tsbuildinfo
+*.log
+
+# Local data, uploads, models and secrets
+data/
+*.db
+*.db-*
+*.sqlite*
+.env*
+!.env.example
+*.pem
+*.key
+
+# Test reports and editor files
+test-results/
+playwright-report/
+coverage/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
