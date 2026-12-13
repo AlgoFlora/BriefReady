@@ -2,7 +2,10 @@ import path from "node:path";
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  distDir: process.env.NODE_ENV==="production" ? ".next-release" : ".next",
+  // Keep local production builds separate from the dev server.
+  distDir: process.env.NODE_ENV === "production" && process.env.NETLIFY !== "true"
+    ? ".next-release"
+    : ".next",
   webpack(config,{isServer}){
     if(!isServer)config.resolve.alias["../llm/adapter$"]=path.resolve("src/lib/llm/offline.ts")
     return config
