@@ -1,22 +1,10 @@
-import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
+import path from "node:path";
+import PDFDocument from "pdfkit";
 import type { VersionSnapshot } from "../schema";
 
-function wrapText(text: string, maxChars: number): string[] {
-  const safe = text.replace(/[^\x20-\x7E]/g, " ");
-  const words = safe.split(/\s+/).filter(Boolean);
-  const lines: string[] = [];
-  let cur = "";
-  for (const w of words) {
-    if ((cur + " " + w).trim().length > maxChars) {
-      if (cur) lines.push(cur);
-      cur = w;
-    } else {
-      cur = (cur + " " + w).trim();
-    }
-  }
-  if (cur) lines.push(cur);
-  return lines.length ? lines : [""];
-}
+const fonts = path.join(process.cwd(), "assets/fonts");
+const regular = path.join(fonts, "NotoSansDevanagari-400.ttf");
+const bold = path.join(fonts, "NotoSansDevanagari-700.ttf");
 
 export async function renderBriefPdfBytes(params: {
   projectName: string;
@@ -24,106 +12,88 @@ export async function renderBriefPdfBytes(params: {
   version: VersionSnapshot;
   mode?: "client" | "developer" | "passport";
 }): Promise<Uint8Array> {
-  const doc = await PDFDocument.create();
-  const font = await doc.embedFont(StandardFonts.Helvetica);
-  const bold = await doc.embedFont(StandardFonts.HelveticaBold);
-
-  const pageWidth = 595;
-  const pageHeight = 842;
-  const margin = 48;
-  let page = doc.addPage([pageWidth, pageHeight]);
-  let y = pageHeight - margin;
-
-  const ensureSpace = (needed: number) => {
-    if (y - needed < margin) {
-      page = doc.addPage([pageWidth, pageHeight]);
-      y = pageHeight - margin;
-    }
-  };
-
-  // Header band
-  page.drawRectangle({
-    x: 0,
-    y: pageHeight - 76,
-    width: pageWidth,
-    height: 76,
-    color: rgb(0.118, 0.227, 0.373),
+  const { version, projectName, clientName, mode = "client" } = params;
+  const title = {
+    developer: "Developer brief",
+    client: "Client brief",
+    passport: "Understanding passport",
+  }[mode];
+  // Embed a shaped Indic typeface so the server and the reader need no system fonts.
+  const doc = new PDFDocument({
+    size: "A4",
+    margin: 48,
+    font: regular,
+    bufferPages: true,
+    info: { Title: projectName, Author: "BriefReady", Subject: title },
   });
-  page.drawText(
-    params.mode === "passport"
-      ? `BriefReady Understanding Passport — ${params.projectName}`
-      : `BriefReady Project Brief (v${params.version.n}) — ${params.projectName}`,
-    {
-      x: margin,
-      y: pageHeight - 38,
-      size: 15,
-      font: bold,
-      color: rgb(1, 1, 1),
-    }
-  );
-  page.drawText(
-    `Client: ${params.clientName || "Not specified"}  |  Readiness: ${params.version.readiness.weightedCoverage}% (${params.version.readiness.reworkRisk} Risk)  |  ${params.version.createdAt.slice(0, 10)}`,
-    {
-      x: margin,
-      y: pageHeight - 58,
-      size: 9,
-      font,
-      color: rgb(0.85, 0.9, 0.98),
-    }
-  );
-  y = pageHeight - 100;
-
-  page.drawText(
-    "AI-assisted evidence-locked brief. Confirmed items cite verified client quotes or answers.",
-    {
-      x: margin,
-      y,
-      size: 8.5,
-      font,
-      color: rgb(0.35, 0.4, 0.48),
-    }
-  );
-  y -= 20;
-
-  const sections = Array.from(new Set(params.version.brief.map((b) => b.section)));
-  for (const sec of sections) {
-    ensureSpace(40);
-    page.drawText(sec.replace(/[^\x20-\x7E]/g, " "), {
-      x: margin,
-      y,
-      size: 11,
-      font: bold,
-      color: rgb(0.118, 0.227, 0.373),
-    });
-    y -= 15;
-
-    const lines = params.version.brief.filter((b) => b.section === sec);
-    for (const line of lines) {
-      const content =
-        params.mode === "developer" && line.devText ? line.devText : line.text;
-      const tag = line.userEdited
-        ? " [User-edited]"
+  const chunks: Buffer[] = [];
+  const output = new Promise<Buffer>((resolve, reject) => {
+    doc.on("data", (chunk) => chunks.push(chunk));
+    doc.on("end", () => resolve(Buffer.concat(chunks)));
+    doc.on("error", reject);
+  });
+  const ink = "#18362F",
+    muted = "#495C57",
+    accent = "#086954";
+  const text = (s: string) => s.normalize("NFC").replace(/[\u0000-\u001F\u007F]/g, " ");
+  const room = (height: number) => {
+    if (doc.y + height > doc.page.height - 48) doc.addPage();
+  };
+  doc
+    .font(bold)
+    .fontSize(10)
+    .fillColor(accent)
+    .text("BRIEFREADY     /     " + title.toUpperCase() + "     /     V" + version.n);
+  doc.moveDown(0.6).fontSize(22).fillColor(ink).text(text(projectName), { lineGap: 2 });
+  doc
+    .font(regular)
+    .fontSize(10)
+    .fillColor(muted)
+    .text(
+      text(clientName || "Client not specified") +
+        "    ·    " +
+        version.createdAt.slice(0, 10) +
+        "    ·    " +
+        (version.quizScore?.ready ?? version.readiness.weightedCoverage) +
+        "% clear",
+    );
+  doc
+    .moveDown(0.8)
+    .text("References in brackets identify the source of a confirmed requirement.", { lineGap: 2 });
+  for (const section of new Set(version.brief.map((line) => line.section))) {
+    room(70);
+    doc.moveDown(0.75).font(bold).fontSize(13).fillColor(accent).text(text(section));
+    for (const line of version.brief.filter((line) => line.section === section)) {
+      const value = mode === "developer" && line.devText && !line.userEdited ? line.devText : line.text;
+      const source = line.userEdited
+        ? " [Edited]"
         : line.kind === "confirmed"
-          ? ` [${line.sourceItemId}]`
+          ? " [" + line.sourceItemId + "]"
           : "";
-      const wrapped = wrapText(`- ${content}${tag}`, 86);
-      for (const w of wrapped) {
-        ensureSpace(14);
-        page.drawText(w, {
-          x: margin + 8,
-          y,
-          size: 9.5,
-          font,
-          color:
-            line.kind === "to_be_confirmed"
-              ? rgb(0.45, 0.48, 0.54)
-              : rgb(0.1, 0.12, 0.16),
-        });
-        y -= 13;
-      }
+      doc
+        .font(regular)
+        .fontSize(10.5)
+        .fillColor(line.kind === "to_be_confirmed" ? muted : ink);
+      const body = text(value + source);
+      const opts = { lineGap: 2, paragraphGap: 5 };
+      room(Math.min(120, doc.heightOfString(body, opts)));
+      doc.text(body, opts);
     }
-    y -= 6;
   }
-
-  return await doc.save();
+  const { count } = doc.bufferedPageRange();
+  for (let index = 0; index < count; index++) {
+    doc.switchToPage(index);
+    doc
+      .font(regular)
+      .fontSize(8)
+      .fillColor(muted)
+      .text(
+        "BriefReady    /    " + title + "    ·    " + (index + 1) + " of " + count,
+        48,
+        doc.page.height - 32,
+        { lineBreak: false },
+      );
+  }
+  doc.end();
+  return output;
 }

@@ -1,13 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import {
-  getAllSnapshots,
-  getLatestBaseline,
-  getProjectForWorkspace,
-} from "@/lib/db/repositories";
+import { getAllSnapshots, getLatestBaseline, getProjectForWorkspace } from "@/lib/db/repositories";
 import { checkScopeCreep } from "@/lib/pipeline/stageR";
 import { ScopeCheckInputSchema } from "@/lib/schema";
-import { getSessionUser } from "@/lib/security/auth";
+import { getWorkspace } from "@/lib/security/workspace";
 import { checkRateLimit, getClientKey } from "@/lib/security/rate-limit";
 import { readBoundedJson } from "@/lib/security/request-guard";
 
@@ -27,19 +23,16 @@ export async function POST(req: NextRequest) {
 
   const projParsed = ProjectScopeSchema.safeParse(body.data);
   if (projParsed.success) {
-    const user = await getSessionUser();
-    if (!user) {
-      return NextResponse.json({ error: "Authentication required." }, { status: 401 });
-    }
-    const project = getProjectForWorkspace(projParsed.data.projectId, user.workspaceId);
+    const workspace = await getWorkspace();
+    const project = await getProjectForWorkspace(projParsed.data.projectId, workspace.workspaceId);
     if (!project) {
       return NextResponse.json({ error: "Project not found." }, { status: 404 });
     }
-    const versions = getAllSnapshots(project.id);
+    const versions = await getAllSnapshots(project.id);
     if (versions.length === 0) {
       return NextResponse.json({ error: "No brief version exists." }, { status: 400 });
     }
-    const baseline = getLatestBaseline(project.id);
+    const baseline = await getLatestBaseline(project.id);
     const result = checkScopeCreep(
       {
         id: project.id,
@@ -49,18 +42,39 @@ export async function POST(req: NextRequest) {
           language: project.language,
           projectName: project.name,
         },
-        versions: baseline ? versions.filter(v=>"v"+v.n===baseline.brief_version_id).map(v=>({...v,brief:JSON.parse(baseline.snapshot_items_json).map((item:import("@/lib/schema").Item)=>({id:item.id,sourceItemId:item.id,section:item.category,sectionOrder:0,text:item.statement,kind:"confirmed" as const,userEdited:false}))})) : versions,
+        versions: baseline
+          ? versions
+              .filter((v) => "v" + v.n === baseline.brief_version_id)
+              .map((v) => ({
+                ...v,
+                brief: JSON.parse(baseline.snapshot_items_json).map(
+                  (item: import("@/lib/schema").Item) => ({
+                    id: item.id,
+                    sourceItemId: item.id,
+                    section: item.category,
+                    sectionOrder: 0,
+                    text: item.statement,
+                    kind: "confirmed" as const,
+                    userEdited: false,
+                  }),
+                ),
+              }))
+          : versions,
       },
-      projParsed.data.laterMessage
+      projParsed.data.laterMessage,
     );
-    return NextResponse.json({ result, hasBaseline: Boolean(baseline), baselineId: baseline?.id ?? null });
+    return NextResponse.json({
+      result,
+      hasBaseline: Boolean(baseline),
+      baselineId: baseline?.id ?? null,
+    });
   }
 
   const parsed = ScopeCheckInputSchema.safeParse(body.data);
   if (!parsed.success) {
     return NextResponse.json(
       { error: parsed.error.issues[0]?.message ?? "Invalid scope check payload." },
-      { status: 400 }
+      { status: 400 },
     );
   }
 

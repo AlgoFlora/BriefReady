@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { CheckCircle2, FlaskConical, Loader2, Play, XCircle } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import type { EvalSummary } from "@/lib/eval/runner";
 
-export default function ProofCenterPage() {
+export default function QualityChecksPage() {
   const [summary, setSummary] = useState<EvalSummary | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -28,10 +28,6 @@ export default function ProofCenterPage() {
     }
   };
 
-  useEffect(() => {
-    void runEval();
-  }, []);
-
   const categories = summary
     ? ["all", ...Array.from(new Set(summary.cases.map((c) => c.category)))]
     : ["all"];
@@ -41,23 +37,23 @@ export default function ProofCenterPage() {
 
   return (
     <AppShell
-      title="Proof Center — Live Golden-Set Verification"
-      description="Executes the 30-case Golden Set in real time and reports actual measured reliability metrics (never fabricated)."
-      breadcrumbs={[{ label: "Home", href: "/" }, { label: "Proof Center" }]}
+      title="Quality checks"
+      description="Run 30 example messages through the offline rules to check whether each confirmed detail has a source and vague requests stay open. This uses no project data or paid AI calls."
+      breadcrumbs={[{ label: "Home", href: "/" }, { label: "Quality checks" }]}
     >
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-900">
           <FlaskConical className="h-3.5 w-3.5" />
-          30-Case Golden Set (One-liners, Hinglish, Sarcasm, Contradictions, Injections)
+          Sample requests · Hinglish, contradictions and misleading instructions
         </div>
         <button
           type="button"
           onClick={runEval}
           disabled={loading}
-          className="inline-flex items-center gap-2 rounded-xl bg-[#1e3a5f] px-4 py-2 text-xs font-semibold text-white hover:bg-[#162d4b] disabled:opacity-60"
+          className="inline-flex items-center gap-2 rounded-xl bg-[#095744] px-4 py-2 text-xs font-semibold text-white hover:bg-[#063e31] disabled:opacity-60"
         >
           {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
-          {loading ? "Running Golden Set..." : "Re-run Live Evaluation"}
+          {loading ? "Running checks…" : summary ? "Run again" : "Run checks"}
         </button>
       </div>
 
@@ -124,7 +120,7 @@ export default function ProofCenterPage() {
                 onClick={() => setFilterCat(c)}
                 className={`rounded-full px-3 py-1 text-xs font-medium capitalize ${
                   filterCat === c
-                    ? "bg-[#1e3a5f] text-white"
+                    ? "bg-[#095744] text-white"
                     : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
                 }`}
               >

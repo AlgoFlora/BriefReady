@@ -2,12 +2,11 @@ import { beforeEach, describe, expect, test } from "vitest";
 import { resetDbForTests, getDb } from "@/lib/db";
 import { changeReview, recordChange } from "@/lib/db/changes";
 import {
-  authenticateUser,
   createChangeRequestFromScopeCheck,
   createProjectRecord,
   createQuestionnaireLink,
   createScopeBaseline,
-  createUserAndWorkspace,
+  openWorkspace,
   decideChangeRequest,
   getProjectForWorkspace,
   resolveClientToken,
@@ -18,60 +17,49 @@ import { checkScopeCreep } from "@/lib/pipeline/stageR";
 import { validateUploadFile } from "@/lib/pipeline/stage1b";
 import { renderBriefPdfBytes } from "@/lib/compose/pdf";
 
-describe("Database Isolation, Auth, Tokens, Baseline, Uploads & PDF", () => {
+describe("Database Isolation, Tokens, Baseline, Uploads & PDF", () => {
   beforeEach(() => {
     process.env.BRIEFREADY_DB_PATH = ":memory:";
     resetDbForTests();
   });
 
   test("enforces workspace isolation, client token lifecycle, immutable baseline, and change requests", async () => {
-    const ownerA = createUserAndWorkspace({
-      email: "a@studio.test",
-      name: "Owner A",
-      password: "Password123!",
+    const ownerA = await openWorkspace("browser-a");
+    const ownerB = await openWorkspace("browser-b");
+    expect(await openWorkspace("browser-a")).toEqual(ownerA);
+    expect(await openWorkspace(ownerA.workspaceId)).not.toEqual(ownerA);
+
+    const snap = await runPipeline("Build a 5-page bakery website with delivery and booking by May 20.", {
+      role: "freelancer",
+      projectType: "website",
     });
-    const ownerB = createUserAndWorkspace({
-      email: "b@studio.test",
-      name: "Owner B",
-      password: "Password123!",
-    });
 
-    expect(authenticateUser({ email: "a@studio.test", password: "Password123!" })?.userId).toBe(
-      ownerA.userId
-    );
-    expect(authenticateUser({ email: "a@studio.test", password: "wrong" })).toBeNull();
-
-    const snap = await runPipeline(
-      "Build a 5-page bakery website with delivery and booking by May 20.",
-      { role: "freelancer", projectType: "website" }
-    );
-
-    const project = createProjectRecord({
+    const project = await createProjectRecord({
       workspaceId: ownerA.workspaceId,
-      ownerId: ownerA.userId,
+
       name: "Bakery Site",
       originalText: snap.requestText,
       snapshot: snap,
     });
 
     // Cross-workspace isolation: Owner B cannot access Owner A's project
-    expect(getProjectForWorkspace(project.id, ownerA.workspaceId)?.id).toBe(project.id);
-    expect(getProjectForWorkspace(project.id, ownerB.workspaceId)).toBeNull();
+    expect((await getProjectForWorkspace(project.id, ownerA.workspaceId))?.id).toBe(project.id);
+    expect(await getProjectForWorkspace(project.id, ownerB.workspaceId)).toBeNull();
 
     // Unguessable client token lifecycle
-    const { session, rawToken } = createQuestionnaireLink({
+    const { session, rawToken } = await createQuestionnaireLink({
       projectId: project.id,
       workspaceId: ownerA.workspaceId,
-      actorId: ownerA.userId,
+      actorId: ownerA.workspaceId,
       questionOrder: snap.questions.map((q) => q.id),
     });
 
     expect(rawToken.length).toBeGreaterThanOrEqual(24);
-    expect(resolveClientToken(rawToken).valid).toBe(true);
-    expect(resolveClientToken("invalid-token-123").reason).toBe("not_found");
+    expect((await resolveClientToken(rawToken)).valid).toBe(true);
+    expect((await resolveClientToken("invalid-token-123")).reason).toBe("not_found");
 
     // Scope baseline + out-of-scope change request
-    const baseline = createScopeBaseline({
+    const baseline = await createScopeBaseline({
       projectId: project.id,
       workspaceId: ownerA.workspaceId,
       label: "Client Approved v1",
@@ -85,11 +73,11 @@ describe("Database Isolation, Auth, Tokens, Baseline, Uploads & PDF", () => {
 
     const creep = checkScopeCreep(
       { id: project.id, context: { role: "freelancer", projectType: "website" }, versions: [snap] },
-      "Also can you add a React Native mobile app and admin panel?"
+      "Also can you add a React Native mobile app and admin panel?",
     );
     expect(creep.verdict).toBe("out_of_scope");
 
-    const cr = createChangeRequestFromScopeCheck({
+    const cr = await createChangeRequestFromScopeCheck({
       projectId: project.id,
       workspaceId: ownerA.workspaceId,
       baselineId: baseline.id,
@@ -97,39 +85,39 @@ describe("Database Isolation, Auth, Tokens, Baseline, Uploads & PDF", () => {
       newRequestText: "Also can you add a React Native mobile app?",
       scopeCheck: creep,
       requestedBy: "Maya",
-      actorId: ownerA.userId,
+      actorId: ownerA.workspaceId,
     });
     expect(cr.status).toBe("proposed");
 
     // Client change amendment review flow
-    decideChangeRequest({
+    await decideChangeRequest({
       changeRequestId: cr.id,
       projectId: project.id,
       workspaceId: ownerA.workspaceId,
-      actorId: ownerA.userId,
+      actorId: ownerA.workspaceId,
       actorName: "Owner A",
       status: "awaiting_client",
     });
-    const amendLink = createQuestionnaireLink({
+    const amendLink = await createQuestionnaireLink({
       projectId: project.id,
       workspaceId: ownerA.workspaceId,
-      actorId: ownerA.userId,
+      actorId: ownerA.workspaceId,
       questionOrder: [],
     });
-    getDb().prepare("INSERT INTO change_links VALUES (?,?)").run(amendLink.session.id, cr.id);
-    expect(changeReview(amendLink.session)?.active).toBe(true);
-    expect(recordChange(amendLink.session, project, true, "Maya")).toBe(true);
-    expect(changeReview(amendLink.session)?.active).toBe(false);
-    expect(changeReview(amendLink.session)?.change.status).toBe("accepted");
+    await getDb().prepare("INSERT INTO change_links VALUES (?,?)").run(amendLink.session.id, cr.id);
+    expect((await changeReview(amendLink.session))?.active).toBe(true);
+    expect(await recordChange(amendLink.session, project, true, "Maya")).toBe(true);
+    expect((await changeReview(amendLink.session))?.active).toBe(false);
+    expect((await changeReview(amendLink.session))?.change.status).toBe("accepted");
 
     // Revocation check
-    revokeQuestionnaireSession({
+    await revokeQuestionnaireSession({
       sessionId: session.id,
       projectId: project.id,
       workspaceId: ownerA.workspaceId,
-      actorId: ownerA.userId,
+      actorId: ownerA.workspaceId,
     });
-    expect(resolveClientToken(rawToken).reason).toBe("revoked");
+    expect((await resolveClientToken(rawToken)).reason).toBe("revoked");
   });
 
   test("validates uploads safely and renders real PDF bytes", async () => {
@@ -139,7 +127,7 @@ describe("Database Isolation, Auth, Tokens, Baseline, Uploads & PDF", () => {
         mimeType: "application/octet-stream",
         sizeBytes: 500,
         consentGranted: false,
-      }).ok
+      }).ok,
     ).toBe(false);
 
     expect(
@@ -148,7 +136,7 @@ describe("Database Isolation, Auth, Tokens, Baseline, Uploads & PDF", () => {
         mimeType: "image/svg+xml",
         sizeBytes: 500,
         consentGranted: false,
-      }).ok
+      }).ok,
     ).toBe(false);
 
     expect(
@@ -157,7 +145,7 @@ describe("Database Isolation, Auth, Tokens, Baseline, Uploads & PDF", () => {
         mimeType: "audio/mpeg",
         sizeBytes: 1024,
         consentGranted: false,
-      }).ok
+      }).ok,
     ).toBe(false);
 
     expect(
@@ -166,7 +154,7 @@ describe("Database Isolation, Auth, Tokens, Baseline, Uploads & PDF", () => {
         mimeType: "audio/mpeg",
         sizeBytes: 1024,
         consentGranted: true,
-      }).ok
+      }).ok,
     ).toBe(true);
 
     const snap = await runPipeline("Build a 5-page website by May 20. Budget $2,000.", {

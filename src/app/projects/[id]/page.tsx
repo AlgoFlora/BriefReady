@@ -1,4 +1,5 @@
 "use client";
+import { hosted, maxUploadMB, MAX_UPLOAD_BYTES } from "@/lib/uploadLimits";
 import {PhoneCard,useSharing} from "@/components/Sharing"
 import {Score} from "@/components/StylePreview"
 
@@ -75,11 +76,12 @@ export default function ProjectRequirementsPage() {
           priority: editPriority,
         }),
       });
+      if(!res.ok){flash((await res.json()).error ?? "The update failed. Refresh and retry.");return}
       if (res.ok) {
         await reload();
         flash("Saved requirement update (tagged User-edited).");
       }
-    } finally {
+    } catch {flash("Could not reach the server. Refresh and check your changes.");} finally {
       setSaving(false);
     }
   };
@@ -98,12 +100,13 @@ export default function ProjectRequirementsPage() {
           body: commentText.trim(),
         }),
       });
+      if(!res.ok){flash((await res.json()).error ?? "The update failed. Refresh and retry.");return}
       if (res.ok) {
         setCommentText("");
         await reload();
         flash("Comment added.");
       }
-    } finally {
+    } catch {flash("Could not reach the server. Refresh and check your changes.");} finally {
       setSaving(false);
     }
   };
@@ -111,6 +114,11 @@ export default function ProjectRequirementsPage() {
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (file.size > MAX_UPLOAD_BYTES) {
+      e.target.value = "";
+      setUploadStatus(`Choose a file up to ${maxUploadMB} MB.`);
+      return;
+    }
     setSaving(true);
     setUploadStatus("Reading your file… This may take a minute.");
     try {
@@ -131,7 +139,7 @@ export default function ProjectRequirementsPage() {
       }
       setUploadStatus(json.asset?.notice ?? "File uploaded.");
       await reload();
-    } finally {
+    } catch {setUploadStatus("Could not upload the file. Check your connection and retry.");} finally {
       setSaving(false);
       e.target.value = "";
     }
@@ -156,7 +164,6 @@ export default function ProjectRequirementsPage() {
 
   return (
     <AppShell
-      requireAuth
       title={data?.project.name ?? "Project Requirements"}
       description={
         data
@@ -193,10 +200,10 @@ export default function ProjectRequirementsPage() {
               (i) => i.status === "missing" || i.status === "unclear" || i.status === "conflict"
             ).length;
             const activeLink = data.links.find(
-              (l) => l.quizRevision===latest.n && Date.parse(l.expires_at)>Date.now() && !l.revoked_at && l.status !== "revoked" && l.raw_token_encrypted
+              (l) => l.quizRevision===latest.n && Date.parse(l.expires_at)>Date.now() && !l.revoked_at && l.status !== "revoked" && l.clientToken
             );
-            const clientPath = activeLink?.raw_token_encrypted
-              ? `/c/${activeLink.raw_token_encrypted}`
+            const clientPath = activeLink?.clientToken
+              ? `/c/${activeLink.clientToken}`
               : null;
             return <><div data-walk="progress" className="rounded-xl border border-indigo-100 bg-white p-5">
                 <h2 className="font-bold">Project details · {(latest.quizScore?.ready??latest.readiness.weightedCoverage)}% clear</h2>
@@ -224,7 +231,7 @@ export default function ProjectRequirementsPage() {
                         type="button"
                         onClick={() => {
                           const full = `${shareOrigin}${clientPath}`;
-                          navigator.clipboard.writeText(full).then(()=>flash("Link copied")).catch(()=>prompt("Copy this link",full));
+                          if(navigator.clipboard)navigator.clipboard.writeText(full).then(()=>flash("Link copied")).catch(()=>prompt("Copy this link",full));else prompt("Copy this link",full);
                         }}
                         className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-white px-2.5 py-1.5 font-semibold text-indigo-900 hover:bg-indigo-100"
                       >
@@ -235,7 +242,7 @@ export default function ProjectRequirementsPage() {
                         data-walk="launch" href={clientPath}
                         onClick={()=>sessionStorage.setItem("ownerQuiz",JSON.stringify({id,path:clientPath}))}
                         rel="noreferrer"
-                        className="inline-flex items-center gap-1 rounded-lg bg-[#1e3a5f] px-3 py-1.5 font-semibold text-white hover:bg-[#162d4b]"
+                        className="inline-flex items-center gap-1 rounded-lg bg-[#095744] px-3 py-1.5 font-semibold text-white hover:bg-[#063e31]"
                       >
                         <ExternalLink className="h-3.5 w-3.5" />
                         Launch Interactive Quiz
@@ -259,7 +266,7 @@ export default function ProjectRequirementsPage() {
             </div>
             <Link
               href={`/projects/${id}/questions`}
-              className="rounded-lg bg-[#1e3a5f] px-3 py-1.5 font-semibold text-white hover:bg-[#162d4b]"
+              className="rounded-lg bg-[#095744] px-3 py-1.5 font-semibold text-white hover:bg-[#063e31]"
             >
               Open Quiz &amp; Client Link →
             </Link>
@@ -283,10 +290,12 @@ export default function ProjectRequirementsPage() {
                   </h3>
                 </div>
                 <p className="mt-1 text-xs text-slate-500">
-                  Add notes, a PDF, a photo or a recording. We read images and transcribe up to 5 minutes of English speech here. Check the text before sharing.
+                  {hosted
+                    ? "Add a TXT, MD, PDF or DOCX file. For photos or recordings, paste the text or transcript."
+                    : "Add notes, a PDF, a photo or a recording. We read images and transcribe up to 5 minutes of English speech here. Check the text before sharing."}
                 </p>
 
-                <label className="mt-3 flex items-center gap-2 text-xs text-slate-700">
+                {!hosted && <label className="mt-3 flex items-center gap-2 text-xs text-slate-700">
                   <input
                     type="checkbox"
                     checked={uploadConsent}
@@ -294,13 +303,14 @@ export default function ProjectRequirementsPage() {
                     className="rounded border-slate-300"
                   />
                   My client agreed to share this recording.
-                </label>
+                </label>}
 
                 <label className="mt-3 flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100">
                   <FileUp className="h-4 w-4 text-indigo-700" />
-                  <span>Upload File (Max 15 MB)</span>
+                  <span>Upload File (Max {maxUploadMB} MB)</span>
                   <input
                     type="file"
+                    accept={hosted ? ".txt,.md,.pdf,.docx" : undefined}
                     onChange={handleFileUpload}
                     disabled={saving}
                     className="hidden"
@@ -496,7 +506,7 @@ export default function ProjectRequirementsPage() {
                       type="button"
                       disabled={saving}
                       onClick={handleSaveItem}
-                      className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#1e3a5f] py-2 text-xs font-semibold text-white hover:bg-[#162d4b]"
+                      className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#095744] py-2 text-xs font-semibold text-white hover:bg-[#063e31]"
                     >
                       <Save className="h-3.5 w-3.5" />
                       Save Requirement Edit

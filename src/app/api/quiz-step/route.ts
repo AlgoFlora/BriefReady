@@ -1,20 +1,13 @@
-import {getSessionUser} from "@/lib/security/auth";
-import {runPipeline} from "@/lib/pipeline/orchestrator";
-import {personalize} from "@/lib/intelligence";
+import { atomic } from "@/lib/db";
+import { getWorkspace } from "@/lib/security/workspace";
+import { runPipeline } from "@/lib/pipeline/orchestrator";
+import { personalize } from "@/lib/intelligence";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getDb } from "@/lib/db";
-import {
-  createProjectRecord,
-  createQuestionnaireLink,
-
-} from "@/lib/db/repositories";
+import { createProjectRecord, createQuestionnaireLink } from "@/lib/db/repositories";
 import { rebuildSnapshotAfterQuiz } from "@/lib/quiz/engine";
-import {
-  ClientAnswerInputSchema,
-  ContextConfigSchema,
-  VersionSnapshotSchema,
-} from "@/lib/schema";
+import { ClientAnswerInputSchema, ContextConfigSchema, VersionSnapshotSchema } from "@/lib/schema";
 import { checkRateLimit, getClientKey } from "@/lib/security/rate-limit";
 import { readBoundedJson } from "@/lib/security/request-guard";
 
@@ -46,7 +39,7 @@ export async function POST(req: NextRequest) {
   if (!parsed.success) {
     return NextResponse.json(
       { error: parsed.error.issues[0]?.message ?? "Invalid quiz step request." },
-      { status: 400 }
+      { status: 400 },
     );
   }
 
@@ -60,42 +53,42 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ snapshot: updated });
   }
 
-  // Publish a real shareable /c/[token] link from Quick Trial when missing info exists
-  const demo=await getSessionUser()
-  if(!demo)return NextResponse.json({error:"Sign in to save a quiz. Your trial is still on this page."},{status:401})
-  const reviewed=await personalize(await runPipeline(parsed.data.snapshot.requestText),parsed.data.projectName)
-  const project = createProjectRecord({
-    workspaceId: demo.workspaceId,
-    ownerId: demo.userId,
-    name: parsed.data.projectName,
-    projectType: "general",
-    language: parsed.data.snapshot.privacy.language,
-    originalText: parsed.data.snapshot.requestText,
-    snapshot: reviewed,
-  });
-
-  const selected = reviewed.questions.filter(
-    (q) => q.selectedForClient !== false
+  // Recompute evidence on the server. Browser practice answers stay private.
+  const workspace = await getWorkspace();
+  const reviewed = await personalize(
+    await runPipeline(parsed.data.snapshot.requestText),
+    parsed.data.projectName,
   );
-  const { session, rawToken } = createQuestionnaireLink({
-    projectId: project.id,
-    workspaceId: demo.workspaceId,
-    actorId: demo.userId,
-    expiresInDays: 14,
-    questionOrder: selected.map((q) => q.id),
-  });
+  const selected = reviewed.questions.filter((q) => q.selectedForClient !== false);
+  if (!selected.length)
+    return NextResponse.json({ error: "No open questions to share." }, { status: 400 });
+  const input = parsed.data;
+  return atomic(async () => {
+    const project = await createProjectRecord({
+      workspaceId: workspace.workspaceId,
+      name: input.projectName,
+      projectType: "general",
+      language: input.snapshot.privacy.language,
+      originalText: input.snapshot.requestText,
+      snapshot: reviewed,
+    });
 
-  getDb()
-    .prepare("INSERT INTO published_quizzes(session_id, snapshot, revision) VALUES(?,?,?)")
-    .run(
-      session.id,
-      JSON.stringify({ ...reviewed, questions: selected }),
-      reviewed.n
-    );
+    const { session, rawToken } = await createQuestionnaireLink({
+      projectId: project.id,
+      workspaceId: workspace.workspaceId,
+      actorId: workspace.workspaceId,
+      expiresInDays: 14,
+      questionOrder: selected.map((q) => q.id),
+    });
 
-  return NextResponse.json({
-    projectId: project.id,
-    token: rawToken,
-    clientPath: `/c/${rawToken}`,
+    await getDb()
+      .prepare("INSERT INTO published_quizzes(session_id, snapshot, revision) VALUES(?,?,?)")
+      .run(session.id, JSON.stringify({ ...reviewed, questions: selected }), reviewed.n);
+
+    return NextResponse.json({
+      projectId: project.id,
+      token: rawToken,
+      clientPath: `/c/${rawToken}`,
+    });
   });
 }

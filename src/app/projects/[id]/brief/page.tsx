@@ -122,7 +122,6 @@ export default function ProjectBriefBuilderPage() {
 
   return (
     <AppShell
-      requireAuth
       title={data ? `${data.project.name} — Project brief` : "Brief Builder"}
       description="Check the plan, mark work as done or download a copy."
       breadcrumbs={[
@@ -180,7 +179,7 @@ export default function ProjectBriefBuilderPage() {
               </button>
               <a
                 href={`/api/projects/${id}/pdf?mode=${viewMode}`}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#1e3a5f] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#162d4b]"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#095744] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#063e31]"
               >
                 <Download className="h-3.5 w-3.5" />
                 Download PDF
@@ -233,7 +232,7 @@ export default function ProjectBriefBuilderPage() {
                 const lines = latest.brief.filter((b) => b.section === section);
                 return (
                   <section key={section} className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-                    <h2 className="text-xs font-bold uppercase tracking-wide text-[#1e3a5f]">
+                    <h2 className="text-xs font-bold uppercase tracking-wide text-[#095744]">
                       {section}
                     </h2>
                     <ul className="mt-2.5 space-y-2.5">
@@ -261,7 +260,7 @@ export default function ProjectBriefBuilderPage() {
                                     type="button"
                                     disabled={busy}
                                     onClick={() => handleSaveLine(line.id)}
-                                    className="rounded-lg bg-[#1e3a5f] px-3 py-1 font-semibold text-white"
+                                    className="rounded-lg bg-[#095744] px-3 py-1 font-semibold text-white"
                                   >
                                     Save Edit
                                   </button>

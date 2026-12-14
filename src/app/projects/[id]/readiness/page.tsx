@@ -23,7 +23,6 @@ export default function ProjectReadinessPage() {
 
   return (
     <AppShell
-      requireAuth
       title={data ? `${data.project.name} — What’s still missing?` : "Decision Map"}
       description="Check what we know. Work, dates, who does what and final checks count twice."
       breadcrumbs={[
@@ -54,7 +53,7 @@ export default function ProjectReadinessPage() {
               </div>
               <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-200">
                 <div
-                  className="h-full rounded-full bg-[#1e3a5f]"
+                  className="h-full rounded-full bg-[#095744]"
                   style={{ width: `${latest.readiness.weightedCoverage}%` }}
                 />
               </div>
@@ -128,7 +127,7 @@ export default function ProjectReadinessPage() {
                     onClick={() => setSelectedDim(dim)}
                     className={`rounded-xl border p-4 text-left transition-all ${
                       isSel
-                        ? "border-[#1e3a5f] bg-indigo-50/40 ring-1 ring-[#1e3a5f]"
+                        ? "border-[#095744] bg-indigo-50/40 ring-1 ring-[#095744]"
                         : "border-slate-200 bg-white hover:border-slate-300"
                     }`}
                   >

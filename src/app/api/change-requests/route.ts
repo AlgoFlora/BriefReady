@@ -1,5 +1,5 @@
-import {getDb} from "@/lib/db";
-import {createQuestionnaireLink} from "@/lib/db/repositories";
+import { atomic, getDb } from "@/lib/db";
+import { createQuestionnaireLink } from "@/lib/db/repositories";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import {
@@ -11,7 +11,7 @@ import {
   listChangeRequests,
 } from "@/lib/db/repositories";
 import { checkScopeCreep } from "@/lib/pipeline/stageR";
-import { getSessionUser } from "@/lib/security/auth";
+import { getWorkspace } from "@/lib/security/workspace";
 import { readBoundedJson } from "@/lib/security/request-guard";
 
 const CreateCrSchema = z.object({
@@ -29,29 +29,23 @@ const DecideCrSchema = z.object({
 });
 
 export async function GET(req: NextRequest) {
-  const user = await getSessionUser();
-  if (!user) {
-    return NextResponse.json({ error: "Authentication required." }, { status: 401 });
-  }
+  const workspace = await getWorkspace();
   const projectId = req.nextUrl.searchParams.get("projectId");
   if (!projectId) {
     return NextResponse.json({ error: "projectId is required." }, { status: 400 });
   }
-  const project = getProjectForWorkspace(projectId, user.workspaceId);
+  const project = await getProjectForWorkspace(projectId, workspace.workspaceId);
   if (!project) {
     return NextResponse.json({ error: "Project not found." }, { status: 404 });
   }
   return NextResponse.json({
-    baseline: getLatestBaseline(projectId),
-    changeRequests: listChangeRequests(projectId),
+    baseline: await getLatestBaseline(projectId),
+    changeRequests: await listChangeRequests(projectId),
   });
 }
 
 export async function POST(req: NextRequest) {
-  const user = await getSessionUser();
-  if (!user) {
-    return NextResponse.json({ error: "Authentication required." }, { status: 401 });
-  }
+  const workspace = await getWorkspace();
   const body = await readBoundedJson(req);
   if (!body.ok) return body.response;
 
@@ -59,24 +53,24 @@ export async function POST(req: NextRequest) {
   if (!parsed.success) {
     return NextResponse.json(
       { error: parsed.error.issues[0]?.message ?? "Invalid change request." },
-      { status: 400 }
+      { status: 400 },
     );
   }
 
-  const project = getProjectForWorkspace(parsed.data.projectId, user.workspaceId);
+  const project = await getProjectForWorkspace(parsed.data.projectId, workspace.workspaceId);
   if (!project) {
     return NextResponse.json({ error: "Project not found." }, { status: 404 });
   }
 
-  const baseline = getLatestBaseline(project.id);
+  const baseline = await getLatestBaseline(project.id);
   if (!baseline) {
     return NextResponse.json(
       { error: "Approve an initial Scope Baseline before logging Change Requests." },
-      { status: 400 }
+      { status: 400 },
     );
   }
 
-  const versions = getAllSnapshots(project.id);
+  const versions = await getAllSnapshots(project.id);
   const scopeCheck = checkScopeCreep(
     {
       id: project.id,
@@ -86,30 +80,44 @@ export async function POST(req: NextRequest) {
         language: project.language,
         projectName: project.name,
       },
-      versions: baseline ? versions.filter(v=>"v"+v.n===baseline.brief_version_id).map(v=>({...v,brief:JSON.parse(baseline.snapshot_items_json).map((item:import("@/lib/schema").Item)=>({id:item.id,sourceItemId:item.id,section:item.category,sectionOrder:0,text:item.statement,kind:"confirmed" as const,userEdited:false}))})) : versions,
+      versions: baseline
+        ? versions
+            .filter((v) => "v" + v.n === baseline.brief_version_id)
+            .map((v) => ({
+              ...v,
+              brief: JSON.parse(baseline.snapshot_items_json).map(
+                (item: import("@/lib/schema").Item) => ({
+                  id: item.id,
+                  sourceItemId: item.id,
+                  section: item.category,
+                  sectionOrder: 0,
+                  text: item.statement,
+                  kind: "confirmed" as const,
+                  userEdited: false,
+                }),
+              ),
+            }))
+        : versions,
     },
-    parsed.data.newRequestText
+    parsed.data.newRequestText,
   );
 
-  const cr = createChangeRequestFromScopeCheck({
+  const cr = await createChangeRequestFromScopeCheck({
     projectId: project.id,
-    workspaceId: user.workspaceId,
+    workspaceId: workspace.workspaceId,
     baselineId: baseline.id,
     title: parsed.data.title,
     newRequestText: parsed.data.newRequestText,
     scopeCheck,
     requestedBy: parsed.data.requestedBy,
-    actorId: user.userId,
+    actorId: workspace.workspaceId,
   });
 
   return NextResponse.json({ changeRequest: cr, scopeCheck }, { status: 201 });
 }
 
 export async function PATCH(req: NextRequest) {
-  const user = await getSessionUser();
-  if (!user) {
-    return NextResponse.json({ error: "Authentication required." }, { status: 401 });
-  }
+  const workspace = await getWorkspace();
   const body = await readBoundedJson(req);
   if (!body.ok) return body.response;
 
@@ -118,31 +126,55 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: "Invalid change request decision." }, { status: 400 });
   }
 
-  const project = getProjectForWorkspace(parsed.data.projectId, user.workspaceId);
+  const project = await getProjectForWorkspace(parsed.data.projectId, workspace.workspaceId);
   if (!project) {
     return NextResponse.json({ error: "Project not found." }, { status: 404 });
   }
 
-  const cr=listChangeRequests(project.id).find(x=>x.id===parsed.data.changeRequestId);
-  if(!cr || cr.status==="accepted" || cr.status==="rejected" || parsed.data.status==="accepted" || (parsed.data.status==="awaiting_client" && cr.baseline_id!==getLatestBaseline(project.id)?.id))
-    return NextResponse.json({error:"Review this request against the current baseline before proceeding."},{status:409});
-  const updated = decideChangeRequest({
-    changeRequestId: parsed.data.changeRequestId,
-    projectId: project.id,
-    workspaceId: user.workspaceId,
-    actorId: user.userId,
-    actorName: user.name,
-    status: parsed.data.status,
-    reason: parsed.data.reason,
-  });
+  const cr = (await listChangeRequests(project.id)).find((x) => x.id === parsed.data.changeRequestId);
+  if (
+    !cr ||
+    cr.status === "accepted" ||
+    cr.status === "rejected" ||
+    parsed.data.status === "accepted" ||
+    (parsed.data.status === "awaiting_client" &&
+      cr.baseline_id !== (await getLatestBaseline(project.id))?.id)
+  )
+    return NextResponse.json(
+      { error: "Review this request against the current baseline before proceeding." },
+      { status: 409 },
+    );
+  return atomic(async () => {
+    // A replacement invite supersedes the earlier link for this decision.
+    await getDb()
+      .prepare(
+        `UPDATE questionnaire_sessions SET revoked_at=?,status='revoked'
+    WHERE id IN (SELECT session_id FROM change_links WHERE change_id=?) AND revoked_at IS NULL`,
+      )
+      .run(new Date().toISOString(), cr.id);
+    const updated = await decideChangeRequest({
+      changeRequestId: parsed.data.changeRequestId,
+      projectId: project.id,
+      workspaceId: workspace.workspaceId,
+      actorId: workspace.workspaceId,
+      actorName: workspace.name,
+      status: parsed.data.status,
+      reason: parsed.data.reason,
+    });
 
-  if (!updated) {
-    return NextResponse.json({ error: "Change request not found." }, { status: 404 });
-  }
-  if(updated.status==="awaiting_client"){
-    const link=createQuestionnaireLink({projectId:project.id,workspaceId:user.workspaceId,actorId:user.userId,questionOrder:[]});
-    getDb().prepare("INSERT INTO change_links VALUES (?,?)").run(link.session.id,updated.id)
-    return NextResponse.json({changeRequest:updated,clientPath:"/c/"+link.rawToken})
-  }
-  return NextResponse.json({ changeRequest: updated });
+    if (!updated) {
+      return NextResponse.json({ error: "Change request not found." }, { status: 404 });
+    }
+    if (updated.status === "awaiting_client") {
+      const link = await createQuestionnaireLink({
+        projectId: project.id,
+        workspaceId: workspace.workspaceId,
+        actorId: workspace.workspaceId,
+        questionOrder: [],
+      });
+      await getDb().prepare("INSERT INTO change_links VALUES (?,?)").run(link.session.id, updated.id);
+      return NextResponse.json({ changeRequest: updated, clientPath: "/c/" + link.rawToken });
+    }
+    return NextResponse.json({ changeRequest: updated });
+  });
 }

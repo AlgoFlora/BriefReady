@@ -17,7 +17,7 @@ type PassportTheme = "professional" | "creative" | "minimal";
 const THEME_STYLES: Record<PassportTheme, { wrap: string; header: string; pill: string }> = {
   professional: {
     wrap: "border-slate-200 bg-white",
-    header: "bg-[#1e3a5f] text-white",
+    header: "bg-[#095744] text-white",
     pill: "bg-indigo-50 text-indigo-900 border-indigo-200",
   },
   creative: {
@@ -68,7 +68,6 @@ export default function ProjectPassportPage() {
 
   return (
     <AppShell
-      requireAuth
       title={data ? `${data.project.name} — Understanding Passport` : "Understanding Passport"}
       description="A shareable one-page visual summary of verified scope, pending decisions, readiness, and approval status."
       breadcrumbs={[
@@ -98,7 +97,7 @@ export default function ProjectPassportPage() {
                   onClick={() => setTheme(th)}
                   className={`rounded-lg px-2.5 py-1 capitalize ${
                     theme === th
-                      ? "bg-[#1e3a5f] text-white"
+                      ? "bg-[#095744] text-white"
                       : "border border-slate-200 text-slate-700 hover:bg-slate-50"
                   }`}
                 >
@@ -140,7 +139,7 @@ export default function ProjectPassportPage() {
               </button>
               <a
                 href={`/api/projects/${id}/pdf?mode=passport`}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#1e3a5f] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#162d4b]"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#095744] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#063e31]"
               >
                 <Download className="h-3.5 w-3.5" />
                 Download PDF

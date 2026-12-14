@@ -2,6 +2,8 @@
 node_modules/
 .next/
 .next-release/
+.next-workspace/
+.local-tools/
 out/
 next-env.d.ts
 *.tsbuildinfo
@@ -25,3 +27,5 @@ coverage/
 .idea/
 .DS_Store
 Thumbs.db
+
+/.netlify/

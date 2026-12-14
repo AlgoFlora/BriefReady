@@ -165,7 +165,6 @@ export default function ProjectIntelligencePage() {
 
   return (
     <AppShell
-      requireAuth
       title={data ? `${data.project.name} — Project map` : "Intelligence"}
       description="See how each choice affects the project."
       breadcrumbs={[
@@ -489,7 +488,7 @@ export default function ProjectIntelligencePage() {
                             }
                             className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
                               on
-                                ? "border-[#1e3a5f] bg-[#1e3a5f] text-white"
+                                ? "border-[#095744] bg-[#095744] text-white"
                                 : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
                             }`}
                           >

@@ -189,7 +189,7 @@ export async function callStructuredLlm<T>(
   }
 
   const hash = createHash("sha256")
-    .update(`${options.cacheKeyPrefix ?? ""}:${options.systemPrompt}:${options.userPrompt}`)
+    .update(`${getActiveLlmProviderName()}:${process.env.LLM_MODEL ?? ""}:${process.env.OPENAI_BASE_URL ?? ""}:${options.cacheKeyPrefix ?? ""}:${options.systemPrompt}:${options.userPrompt}`)
     .digest("hex");
 
   if (responseCache.has(hash)) {

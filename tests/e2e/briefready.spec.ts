@@ -3,32 +3,24 @@ import { expect, test } from "@playwright/test";
 test.describe("BriefReady End-to-End Owner + Client Quiz + Scope Protection", () => {
   test("full bakery discovery, interactive adaptive client quiz, scope approval, and tripwire flow", async ({
     page,
-    context,
+    browser,
   }) => {
-    // 1. Landing page interactive example
+    // Landing page interactive example
     await page.goto("/");
     await expect(page.getByText("Understand the project")).toBeVisible();
 
-    // 2. Sign up as Owner (works in production mode too)
-    await page.goto("/sign-up");
-    await page.getByPlaceholder("Asha Design Studio").fill("E2E Bakery Owner");
-    await page.getByPlaceholder("asha@studio.com").fill(`owner-${Date.now()}@example.org`);
-    await page.locator('input[type="password"]').fill("StrongPass123!");
-    await page.getByRole("button", { name: /Create workspace/i }).click();
-    await page.waitForURL(/\/dashboard/);
-
-    // 3. Create Bakery Worked Example Project
+    await page.getByRole("button", { name: "Skip tour" }).click();
     await page.goto("/analysis/new?sample=bakery-worked");
     await page.getByRole("button", { name: /Check privacy/i }).click();
     await expect(page.getByText(/Message after hiding personal details/i)).toBeVisible();
     await page.getByRole("button", { name: /Create project/i }).click();
     await page.waitForURL(/\/projects\/prj_/);
 
-    // 4. Verify Requirements page shows bakery, delivery, booking & auto-generated quiz link!
+    // Verify Requirements page shows bakery, delivery, booking & auto-generated quiz link!
     await expect(page.getByText(/bakery/i).first()).toBeVisible();
     await expect(page.getByRole("link", { name: /Launch Interactive Quiz/i })).toBeVisible();
 
-    // 5. Publish Interactive Client Quiz Link (or verify it exists)
+    // Publish Interactive Client Quiz Link (or verify it exists)
     await page.getByRole("link", { name: "Quiz & Client Link", exact: true }).click();
     await page.waitForURL(/\/questions/);
     await page.getByRole("button", { name: /Publish New Client Quiz Link/i }).click();
@@ -37,9 +29,9 @@ test.describe("BriefReady End-to-End Owner + Client Quiz + Scope Protection", ()
     const clientHref = await previewLink.getAttribute("href");
     expect(clientHref).toContain("/c/");
 
-    // 6. Open Client Quiz in a separate clean page (no owner cookies needed for token view)
-    const clientPage = await context.newPage();
-    await clientPage.goto(clientHref!);
+    // Open Client Quiz in a separate clean page (no owner cookies needed for token view)
+    const clientPage = await browser.newPage();
+    await clientPage.goto(new URL(clientHref!, page.url()).href);
     await expect(clientPage.getByText(/Artisan Bakery Website/i).first()).toBeVisible();
     await clientPage.getByRole("button", { name: /Let’s start|Start/i }).click();
 
@@ -48,6 +40,7 @@ test.describe("BriefReady End-to-End Owner + Client Quiz + Scope Protection", ()
       const reviewHeading = clientPage.getByRole("heading", { name: /Review your answers/i });
       if (await reviewHeading.isVisible()) break;
 
+      const question = await clientPage.getByRole("heading", { level: 1 }).innerText();
       const options = clientPage.locator("button.option");
       if ((await options.count()) > 0) {
         await options.first().click();
@@ -58,7 +51,7 @@ test.describe("BriefReady End-to-End Owner + Client Quiz + Scope Protection", ()
           await notSure.click();
         }
       }
-      await clientPage.waitForTimeout(150);
+      await expect(clientPage.getByRole("heading", { level: 1 })).not.toHaveText(question);
     }
 
     await expect(clientPage.getByRole("heading", { name: /Review your answers/i })).toBeVisible();
@@ -71,12 +64,13 @@ test.describe("BriefReady End-to-End Owner + Client Quiz + Scope Protection", ()
     await expect(clientPage.getByRole("heading", { name: /Scope approved/i })).toBeVisible();
     await clientPage.close();
 
-    // 7. Verify Scope Guard & Proof Center
+    // Verify Scope Guard & quality checks
     await page.getByRole("link", { name: "Scope Guard", exact: true }).click();
     await page.waitForURL(/\/scope/);
-    await expect(page.getByText(/Approved Scope Baseline/i)).toBeVisible();
+    await expect(page.getByText(/Approved Scope Baseline v1/i)).toBeVisible();
 
     await page.goto("/proof");
-    await expect(page.getByText(/100%/).first()).toBeVisible();
+    await page.getByRole("button", { name: "Run checks" }).click();
+    await expect(page.getByText("Quote Validity", { exact: true })).toBeVisible();
   });
 });

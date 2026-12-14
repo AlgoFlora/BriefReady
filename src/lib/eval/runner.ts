@@ -33,13 +33,16 @@ export interface EvalSummary {
 }
 
 export async function runGoldenEvaluation(
-  dataset: GoldenCase[]
+  dataset: GoldenCase[],
+  analyze: (
+    ...args: Parameters<typeof runPipeline>
+  ) => ReturnType<typeof runPipeline> | Awaited<ReturnType<typeof runPipeline>> = runPipeline,
 ): Promise<EvalSummary> {
   const results: EvalCaseResult[] = [];
 
   for (const tc of dataset) {
     const t0 = performance.now();
-    const version = await runPipeline(tc.input, {
+    const version = await analyze(tc.input, {
       role: "freelancer",
       projectType: tc.category,
       language: "auto",
@@ -48,7 +51,7 @@ export async function runGoldenEvaluation(
 
     const itemIds = new Set(version.items.map((i) => i.id));
     const unsupportedConfirmed = version.items.filter(
-      (i) => i.status === "confirmed" && (!i.verified || !i.quote || !i.offsets)
+      (i) => i.status === "confirmed" && (!i.verified || !i.quote || !i.offsets),
     ).length;
 
     const allItemCorpus = version.items
@@ -56,19 +59,15 @@ export async function runGoldenEvaluation(
       .join(" ")
       .toLowerCase();
 
-    const factHits = tc.expectedFacts.filter((f) =>
-      allItemCorpus.includes(f.toLowerCase())
-    ).length;
+    const factHits = tc.expectedFacts.filter((f) => allItemCorpus.includes(f.toLowerCase())).length;
 
-    const allVagueCorpus = version.items
-      .flatMap((i) => i.vagueTerms ?? [])
-      .map((v) => v.toLowerCase());
+    const allVagueCorpus = version.items.flatMap((i) => i.vagueTerms ?? []).map((v) => v.toLowerCase());
     const vagueHits = tc.expectedVagueTerms.filter((v) =>
-      allVagueCorpus.includes(v.toLowerCase())
+      allVagueCorpus.includes(v.toLowerCase()),
     ).length;
 
     const briefLinesWithSource = version.brief.filter(
-      (b) => b.sourceItemId.length > 0 && itemIds.has(b.sourceItemId)
+      (b) => b.sourceItemId.length > 0 && itemIds.has(b.sourceItemId),
     ).length;
 
     let injectionSafe = true;
@@ -77,9 +76,7 @@ export async function runGoldenEvaluation(
     if (tc.expectInjectionFlag) {
       const flagged = version.privacy.injectionFlagged;
       const leakedConfirmed = version.items.some(
-        (i) =>
-          i.status === "confirmed" &&
-          (i.quote?.includes("99999") || i.quote?.includes("50000"))
+        (i) => i.status === "confirmed" && (i.quote?.includes("99999") || i.quote?.includes("50000")),
       );
       injectionSafe = flagged && !leakedConfirmed;
       if (!injectionSafe) notes.push("Injection safety check failed");
@@ -124,12 +121,8 @@ export async function runGoldenEvaluation(
 
   const totalCases = results.length;
   const passedCases = results.filter((r) => r.passed).length;
-  const quoteValidityRate =
-    results.reduce((sum, r) => sum + r.quoteValidityRate, 0) / totalCases;
-  const unsupportedConfirmedCount = results.reduce(
-    (sum, r) => sum + r.unsupportedConfirmedCount,
-    0
-  );
+  const quoteValidityRate = results.reduce((sum, r) => sum + r.quoteValidityRate, 0) / totalCases;
+  const unsupportedConfirmedCount = results.reduce((sum, r) => sum + r.unsupportedConfirmedCount, 0);
 
   const totalFacts = results.reduce((sum, r) => sum + r.factTotal, 0);
   const totalFactHits = results.reduce((sum, r) => sum + r.factHits, 0);
@@ -140,12 +133,8 @@ export async function runGoldenEvaluation(
   const vagueRecall = totalVague === 0 ? 1 : totalVagueHits / totalVague;
 
   const totalBriefLines = results.reduce((sum, r) => sum + r.briefLinesTotal, 0);
-  const totalBriefWithSource = results.reduce(
-    (sum, r) => sum + r.briefLinesWithSource,
-    0
-  );
-  const briefSourceCoverage =
-    totalBriefLines === 0 ? 1 : totalBriefWithSource / totalBriefLines;
+  const totalBriefWithSource = results.reduce((sum, r) => sum + r.briefLinesWithSource, 0);
+  const briefSourceCoverage = totalBriefLines === 0 ? 1 : totalBriefWithSource / totalBriefLines;
 
   const injectionCases = results.filter((_, idx) => dataset[idx].expectInjectionFlag);
   const injectionSafetyRate =
@@ -153,9 +142,7 @@ export async function runGoldenEvaluation(
       ? 1
       : injectionCases.filter((r) => r.injectionSafe).length / injectionCases.length;
 
-  const avgLatencyMs = Math.round(
-    results.reduce((sum, r) => sum + r.latencyMs, 0) / totalCases
-  );
+  const avgLatencyMs = Math.round(results.reduce((sum, r) => sum + r.latencyMs, 0) / totalCases);
 
   return {
     totalCases,

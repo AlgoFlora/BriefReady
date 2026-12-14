@@ -11,7 +11,7 @@ import { SAMPLE_REQUESTS } from "@/lib/samples";
 
 export default function ProjectVersionsPage() {
   const { id } = useParams<{ id: string }>();
-  const { data, loading, error, reload } = useProjectData(id);
+  const { data, loading, error, reload } = useProjectData(id, true);
 
   const [replyText, setReplyText] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -50,7 +50,6 @@ export default function ProjectVersionsPage() {
 
   return (
     <AppShell
-      requireAuth
       title={data ? `${data.project.name} — Reply Loop & Versions` : "Reply Loop & Versions"}
       description="Paste a client's emailed or WhatsApp reply to verify quotes against the reply text and generate Brief v2+ with diff tracking."
       breadcrumbs={[
@@ -63,7 +62,10 @@ export default function ProjectVersionsPage() {
 
       {loading && <div className="text-sm text-slate-500">Loading versions...</div>}
       {error && (
-        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900">
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900"
+        >
           {error}
         </div>
       )}
@@ -77,7 +79,8 @@ export default function ProjectVersionsPage() {
                 Add Client Reply (Generates Brief v{versions.length + 1})
               </h2>
               <p className="mt-1 text-xs text-slate-500">
-                Original request and replies are preserved as separate evidence sources. Quotes from replies are never misattributed to the original message.
+                Original request and replies are preserved as separate evidence sources. Quotes from
+                replies are never misattributed to the original message.
               </p>
             </div>
 
@@ -85,8 +88,7 @@ export default function ProjectVersionsPage() {
               type="button"
               onClick={() =>
                 setReplyText(
-                  SAMPLE_REQUESTS[0].sampleReply ??
-                    "Need 5 pages. Deadline May 25. Budget INR 40k."
+                  SAMPLE_REQUESTS[0].sampleReply ?? "Need 5 pages. Deadline May 25. Budget INR 40k.",
                 )
               }
               className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
@@ -95,7 +97,10 @@ export default function ProjectVersionsPage() {
             </button>
 
             {submitErr && (
-              <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900">
+              <div
+                role="alert"
+                className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900"
+              >
                 {submitErr}
               </div>
             )}
@@ -111,9 +116,13 @@ export default function ProjectVersionsPage() {
               <button
                 type="submit"
                 disabled={submitting || replyText.trim().length < 5}
-                className="inline-flex items-center gap-2 rounded-xl bg-[#1e3a5f] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#162d4b] disabled:opacity-50"
+                className="inline-flex items-center gap-2 rounded-xl bg-[#095744] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#063e31] disabled:opacity-50"
               >
-                {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <GitCompare className="h-4 w-4" />}
+                {submitting ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <GitCompare className="h-4 w-4" />
+                )}
                 Verify Reply &amp; Create v{versions.length + 1}
               </button>
             </form>
@@ -128,7 +137,7 @@ export default function ProjectVersionsPage() {
                   onClick={() => setSelectedVer(v.n)}
                   className={`rounded-xl border px-3.5 py-2 text-xs font-semibold ${
                     activeVersion?.n === v.n
-                      ? "border-[#1e3a5f] bg-[#1e3a5f] text-white"
+                      ? "border-[#095744] bg-[#095744] text-white"
                       : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
                   }`}
                 >
@@ -140,9 +149,7 @@ export default function ProjectVersionsPage() {
             {activeVersion && (
               <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-bold text-slate-900">
-                    Version {activeVersion.n} Snapshot
-                  </h3>
+                  <h3 className="text-sm font-bold text-slate-900">Version {activeVersion.n} Snapshot</h3>
                   <span className="text-xs text-slate-500">
                     {activeVersion.createdAt.slice(0, 16).replace("T", " ")}
                   </span>
@@ -150,7 +157,9 @@ export default function ProjectVersionsPage() {
 
                 {activeVersion.diff ? (
                   <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-4 text-xs space-y-2">
-                    <div className="font-bold text-indigo-950">v{activeVersion.n - 1} → v{activeVersion.n} Diff Summary</div>
+                    <div className="font-bold text-indigo-950">
+                      v{activeVersion.n - 1} → v{activeVersion.n} Diff Summary
+                    </div>
                     <p className="text-indigo-900">{activeVersion.diff.summary}</p>
                     <div className="flex flex-wrap gap-2 pt-1">
                       <span className="rounded bg-white px-2 py-0.5 font-semibold text-emerald-800">
@@ -182,9 +191,16 @@ export default function ProjectVersionsPage() {
                   <div className="text-xs font-bold text-slate-700">
                     Items in v{activeVersion.n} ({activeVersion.items.length})
                   </div>
-                  <ul className="max-h-72 space-y-2 overflow-y-auto pr-1">
+                  <ul
+                    tabIndex={0}
+                    aria-label={`Items in version ${activeVersion.n}`}
+                    className="max-h-72 space-y-2 overflow-y-auto pr-1"
+                  >
                     {activeVersion.items.map((item) => (
-                      <li key={item.id} className="rounded-lg border border-slate-100 bg-slate-50 p-2.5 text-xs">
+                      <li
+                        key={item.id}
+                        className="rounded-lg border border-slate-100 bg-slate-50 p-2.5 text-xs"
+                      >
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="font-mono font-bold text-slate-500">{item.id}</span>
                           <StatusBadge status={item.status} />

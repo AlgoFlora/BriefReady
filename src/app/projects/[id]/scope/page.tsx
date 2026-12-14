@@ -21,9 +21,10 @@ export default function ProjectScopeGuardPage() {
   const { id } = useParams<{ id: string }>();
   const { data, loading, error, reload } = useProjectData(id);
 
-  const [laterMessage, setLaterMessage] = useState("");
+  const [laterMessage, updateMessage] = useState("");
   const [crTitle, setCrTitle] = useState("");
   const [checkResult, setCheckResult] = useState<ScopeCheckResult | null>(null);
+  function setLaterMessage(text:string){updateMessage(text);setCheckResult(null)}
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
@@ -49,11 +50,12 @@ export default function ProjectScopeGuardPage() {
           label: `Approved Brief v${latest?.n ?? 1} (${new Date().toLocaleDateString()})`,
         }),
       });
+      if (!res.ok){setStatusMsg((await res.json()).error??"Could not save a baseline.");return}
       if (res.ok) {
-        setStatusMsg("Immutable Scope Baseline locked.");
+        setStatusMsg("Scope baseline saved.");
         await reload();
       }
-    } finally {
+    } catch { setStatusMsg("Could not reach the server. Refresh before retrying."); } finally {
       setBusy(false);
     }
   };
@@ -76,7 +78,7 @@ export default function ProjectScopeGuardPage() {
       } else {
         setStatusMsg(json.error ?? "Scope check failed.");
       }
-    } finally {
+    } catch { setStatusMsg("Could not reach the server. Refresh before retrying."); } finally {
       setBusy(false);
     }
   };
@@ -104,7 +106,7 @@ export default function ProjectScopeGuardPage() {
       setLaterMessage("");
       setCheckResult(null);
       await reload();
-    } finally {
+    } catch { setStatusMsg("Could not reach the server. Refresh before retrying."); } finally {
       setBusy(false);
     }
   };
@@ -122,9 +124,9 @@ export default function ProjectScopeGuardPage() {
       });
       const result=await response.json();
       if(!response.ok){setStatusMsg(result.error);return}
-      if(result.clientPath)prompt("Copy this private client review link. It expires in 14 days.",shareOrigin+result.clientPath);
+      setStatusMsg(result.clientPath ? "Review link ready. Copy it below and send it privately." : "Change request updated.");
       await reload();
-    } finally {
+    } catch { setStatusMsg("Could not reach the server. Refresh before retrying."); } finally {
       setBusy(false);
     }
   };
@@ -135,9 +137,8 @@ export default function ProjectScopeGuardPage() {
 
   return (
     <AppShell
-      requireAuth
       title={data ? `${data.project.name} — Scope Guard & Change Requests` : "Scope Guard"}
-      description="Freeze an immutable Approved Scope Baseline, detect scope creep on later messages, and manage formal Change Requests."
+      description="Compare a new request with the agreed brief. Send changes to the client for approval."
       breadcrumbs={[
         { label: "Dashboard", href: "/dashboard" },
         { label: data?.project.name ?? "Project", href: `/projects/${id}` },
@@ -166,7 +167,7 @@ export default function ProjectScopeGuardPage() {
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div>
                 <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
-                  <Lock className="h-4 w-4 text-[#1e3a5f]" />
+                  <Lock className="h-4 w-4 text-[#095744]" />
                   {baseline
                     ? `Approved Scope Baseline v${baseline.version_number} (${baseline.label})`
                     : "No Scope Baseline Locked Yet"}
@@ -181,7 +182,7 @@ export default function ProjectScopeGuardPage() {
                 type="button"
                 disabled={busy}
                 onClick={handleLockBaseline}
-                className="inline-flex items-center gap-2 rounded-xl bg-[#1e3a5f] px-4 py-2 text-xs font-semibold text-white hover:bg-[#162d4b]"
+                className="inline-flex items-center gap-2 rounded-xl bg-[#095744] px-4 py-2 text-xs font-semibold text-white hover:bg-[#063e31]"
               >
                 <ShieldCheck className="h-4 w-4" />
                 {baseline ? "Lock New Baseline Version" : "Approve & Lock Baseline"}
@@ -239,13 +240,13 @@ export default function ProjectScopeGuardPage() {
                   rows={4}
                   value={laterMessage}
                   onChange={(e) => setLaterMessage(e.target.value)}
-                  placeholder="Paste the later client message here..."
+                  aria-label="Later client message" placeholder="Paste the later client message here..."
                   className="w-full rounded-xl border border-slate-300 p-3 text-sm"
                 />
                 <button
                   type="submit"
                   disabled={busy || laterMessage.trim().length < 5}
-                  className="rounded-xl bg-[#1e3a5f] px-4 py-2 text-xs font-semibold text-white hover:bg-[#162d4b] disabled:opacity-50"
+                  className="rounded-xl bg-[#095744] px-4 py-2 text-xs font-semibold text-white hover:bg-[#063e31] disabled:opacity-50"
                 >
                   Check Against Scope
                 </button>
@@ -282,7 +283,7 @@ export default function ProjectScopeGuardPage() {
                         type="text"
                         value={crTitle}
                         onChange={(e) => setCrTitle(e.target.value)}
-                        placeholder="Change Request title"
+                        aria-label="Change request title" placeholder="Change Request title"
                         className="h-8 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs"
                       />
                       <button
@@ -324,6 +325,16 @@ export default function ProjectScopeGuardPage() {
                         <div className="text-[11px] text-slate-500">
                           Classification: <strong>{cr.classification}</strong> · {cr.impact_summary}
                         </div>
+                        {cr.reviewPath && shareOrigin && <div className="space-y-2 rounded-lg bg-white p-3">
+                          <strong>Private review link</strong>
+                          <p>Valid for 14 days. Creating another link cancels this one.</p>
+                          <PhoneCard url={shareOrigin+cr.reviewPath}/>
+                          <a className="block font-semibold text-indigo-700 underline" target="_blank" rel="noreferrer" href={cr.reviewPath}>Open client review</a>
+                          <button type="button" className="rounded-lg bg-indigo-700 px-3 py-2 font-semibold text-white" onClick={async()=>{
+                            try{await navigator.clipboard.writeText(shareOrigin+cr.reviewPath);setStatusMsg("Review link copied.")}
+                            catch{prompt("Copy this review link",shareOrigin+cr.reviewPath)}
+                          }}>Copy review link</button>
+                        </div>}
                         <div className="flex flex-wrap gap-1.5 pt-1">
                           
                           <button
@@ -332,7 +343,7 @@ export default function ProjectScopeGuardPage() {
                             onClick={() => handleDecideCr(cr.id, "awaiting_client")}
                             className="rounded-lg border border-amber-300 bg-white px-2.5 py-1 font-semibold text-amber-800 hover:bg-amber-50 disabled:opacity-40"
                           >
-                            Request Client Approval
+                            {cr.reviewPath?"Replace review link":"Request Client Approval"}
                           </button>
                           <button
                             type="button"
