@@ -1,7 +1,7 @@
 "use client";
-import {PhoneCard,useSharing} from "@/components/Sharing"
-import {Score,StylePreview} from "@/components/StylePreview"
-import {topicFor} from "@/lib/topics"
+import { PhoneCard, useSharing } from "@/components/Sharing";
+import { Score, StylePreview } from "@/components/StylePreview";
+import { topicFor } from "@/lib/topics";
 
 import { useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
@@ -28,23 +28,17 @@ import {
   runLocalScopeCheck,
 } from "@/lib/pipeline/local-trial";
 import { SAMPLE_REQUESTS } from "@/lib/samples";
-import type {
-  ClientAnswerInput,
-  Item,
-  ScopeCheckResult,
-  Session,
-  VersionSnapshot,
-} from "@/lib/schema";
+import type { ClientAnswerInput, Item, ScopeCheckResult, Session, VersionSnapshot } from "@/lib/schema";
 
 export default function QuickTrialPage() {
-  const shareOrigin=useSharing()
+  const shareOrigin = useSharing();
   const [text, setText] = useState(SAMPLE_REQUESTS[0].text);
   const [session, setSession] = useState<Session | null>(null);
   const [selectedItem, setSelectedItem] = useState<Item | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Interactive Quiz state right inside Quick Trial (100% browser-local until shared!)
+  // Interactive Quiz state right inside Quiz sandbox (100% browser-local until shared!)
   const [quizResponses, setQuizResponses] = useState<ClientAnswerInput[]>([]);
   const [quizIndex, setQuizIndex] = useState(0);
   const [quizChoice, setQuizChoice] = useState("");
@@ -63,7 +57,7 @@ export default function QuickTrialPage() {
   const latest = session?.versions[session.versions.length - 1] ?? null;
   const missingOrUnclearCount =
     latest?.items.filter(
-      (i) => i.status === "missing" || i.status === "unclear" || i.status === "conflict"
+      (i) => i.status === "missing" || i.status === "unclear" || i.status === "conflict",
     ).length ?? 0;
 
   const runQuickReview = (e: React.FormEvent) => {
@@ -101,7 +95,13 @@ export default function QuickTrialPage() {
   };
 
   const handleGenerateShareLink = async () => {
-    if (!latest || !confirm("Save this request to your private account to share a fresh quiz? Trial answers stay on this page.")) return;
+    if (
+      !latest ||
+      !confirm(
+        "Save this request to this workspace to share a fresh quiz? Trial answers stay on this page.",
+      )
+    )
+      return;
     setLoading(true);
     setError(null);
     try {
@@ -120,6 +120,8 @@ export default function QuickTrialPage() {
       } else {
         setError(json.error ?? "Could not generate link.");
       }
+    } catch {
+      setError("Could not reach the server. Your practice quiz is still here.");
     } finally {
       setLoading(false);
     }
@@ -127,7 +129,7 @@ export default function QuickTrialPage() {
 
   const submitInteractiveQuizAnswer = (
     value: string,
-    confidence: ClientAnswerInput["answerConfidence"]
+    confidence: ClientAnswerInput["answerConfidence"],
   ) => {
     if (!session || !latest) return;
     const currentQ = latest.questions[quizIndex];
@@ -145,13 +147,15 @@ export default function QuickTrialPage() {
     ];
 
     const updatedSnap = runLocalQuizStep({
-      snapshot: {...session.versions[0],n:latest.n},
+      snapshot: { ...session.versions[0], n: latest.n },
       context: session.context,
       responses: nextResponses,
     });
 
     setSession({ ...session, versions: [...session.versions, updatedSnap] });
-    setQuizResponses(nextResponses.filter(a=>updatedSnap.questions.some(q=>q.id===a.questionId)));
+    setQuizResponses(
+      nextResponses.filter((a) => updatedSnap.questions.some((q) => q.id === a.questionId)),
+    );
     setQuizChoice("");
     setQuizCustom("");
 
@@ -162,7 +166,7 @@ export default function QuickTrialPage() {
     }
 
     const nextUnanswered = updatedSnap.questions.findIndex(
-      (q) => !nextResponses.some((r) => r.questionId === q.id)
+      (q) => !nextResponses.some((r) => r.questionId === q.id),
     );
     setQuizIndex(nextUnanswered >= 0 ? nextUnanswered : updatedSnap.questions.length);
   };
@@ -171,7 +175,9 @@ export default function QuickTrialPage() {
     if (!session || replyText.trim().length < 5) return;
     const nextVersion: VersionSnapshot = runLocalReplyLoop(session, replyText.trim());
 
-    setQuizIndex(0);setQuizResponses([]);setSession({...session,versions:[nextVersion]});
+    setQuizIndex(0);
+    setQuizResponses([]);
+    setSession({ ...session, versions: [nextVersion] });
     setReplyText("");
   };
 
@@ -184,16 +190,20 @@ export default function QuickTrialPage() {
 
   return (
     <AppShell
-      title="Try a project"
-      description="Try the quiz in your browser. Sign in to save and share a fresh copy."
-      breadcrumbs={[{ label: "Home", href: "/" }, { label: "Quick Trial" }]}
+      title="Quiz sandbox"
+      description="Practice in this tab. Only “Save and share quiz” sends your request to the server. Practice answers stay here."
+      breadcrumbs={[{ label: "Home", href: "/" }, { label: "Quiz sandbox" }]}
     >
       <div className="mb-4 flex flex-wrap gap-2">
         {SAMPLE_REQUESTS.map((s) => (
           <button
             key={s.id}
             type="button"
-            onClick={() => setText(s.text)}
+            onClick={() => {
+              setText(s.text);
+              setSession(null);
+              setShareUrl(null);
+            }}
             className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-medium text-slate-700 hover:border-indigo-300 hover:bg-slate-50"
           >
             <Sparkles className="h-3 w-3 text-indigo-600" />
@@ -202,23 +212,31 @@ export default function QuickTrialPage() {
         ))}
       </div>
 
-      <form onSubmit={runQuickReview} className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
+      <form
+        onSubmit={runQuickReview}
+        className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs space-y-3"
+      >
         <textarea
+          aria-label="Client request"
           rows={3}
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            setText(e.target.value);
+            setSession(null);
+            setShareUrl(null);
+          }}
           placeholder="Paste a client request with missing or unclear details..."
           className="w-full rounded-xl border border-slate-300 p-3 text-sm"
         />
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5 text-xs text-slate-500">
             <ShieldCheck className="h-4 w-4 text-emerald-700" />
-            100% browser-local analysis (nothing sent to server unless you generate a client link)
+            Practice answers are discarded when you leave this page.
           </span>
           <button
             type="submit"
             disabled={text.trim().length < 15}
-            className="inline-flex items-center gap-2 rounded-xl bg-[#1e3a5f] px-4 py-2 text-xs font-semibold text-white hover:bg-[#162d4b] disabled:opacity-50"
+            className="inline-flex items-center gap-2 rounded-xl bg-[#095744] px-4 py-2 text-xs font-semibold text-white hover:bg-[#063e31] disabled:opacity-50"
           >
             Run Quick Analysis
           </button>
@@ -226,7 +244,10 @@ export default function QuickTrialPage() {
       </form>
 
       {error && (
-        <div role="alert" className="mt-4 rounded-xl border border-rose-200 bg-rose-50 p-4 text-xs text-rose-900">
+        <div
+          role="alert"
+          className="mt-4 rounded-xl border border-rose-200 bg-rose-50 p-4 text-xs text-rose-900"
+        >
           {error}
         </div>
       )}
@@ -243,7 +264,7 @@ export default function QuickTrialPage() {
                 <p className="text-indigo-900">
                   Try a question below or share a fresh quiz with your client.
                 </p>
-                {shareUrl&&<PhoneCard url={shareUrl}/>}
+                {shareUrl && <PhoneCard url={shareUrl} />}
                 {shareUrl && (
                   <div className="mt-1 break-all rounded-lg bg-white px-2.5 py-1.5 font-mono text-[11px] text-slate-800 ring-1 ring-indigo-200">
                     {shareUrl}
@@ -257,9 +278,13 @@ export default function QuickTrialPage() {
                     type="button"
                     disabled={loading}
                     onClick={handleGenerateShareLink}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#1e3a5f] px-4 py-2 font-semibold text-white hover:bg-[#162d4b]"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#095744] px-4 py-2 font-semibold text-white hover:bg-[#063e31]"
                   >
-                    {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Link2 className="h-3.5 w-3.5" />}
+                    {loading ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Link2 className="h-3.5 w-3.5" />
+                    )}
                     Save and share quiz
                   </button>
                 ) : (
@@ -280,7 +305,7 @@ export default function QuickTrialPage() {
                       href={shareUrl}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center gap-1 rounded-xl bg-[#1e3a5f] px-4 py-2 font-semibold text-white hover:bg-[#162d4b]"
+                      className="inline-flex items-center gap-1 rounded-xl bg-[#095744] px-4 py-2 font-semibold text-white hover:bg-[#063e31]"
                     >
                       <ExternalLink className="h-3.5 w-3.5" />
                       Open Client Quiz
@@ -315,7 +340,7 @@ export default function QuickTrialPage() {
                 </div>
               )}
 
-              {latest.quizScore&&<Score score={latest.quizScore}/>}
+              {latest.quizScore && <Score score={latest.quizScore} />}
               {activeQuizQ ? (
                 <AnimatePresence mode="wait">
                   <motion.div
@@ -334,9 +359,7 @@ export default function QuickTrialPage() {
                       </span>
                     </div>
 
-                    <div className="text-base font-bold text-slate-900">
-                      {activeQuizQ.text}
-                    </div>
+                    <div className="text-base font-bold text-slate-900">{activeQuizQ.text}</div>
                     <p className="flex items-start gap-1.5 rounded-lg bg-slate-50 p-2.5 text-xs text-slate-600">
                       <HelpCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-indigo-700" />
                       <span>{activeQuizQ.reason}</span>
@@ -355,11 +378,14 @@ export default function QuickTrialPage() {
                             }}
                             className={`flex w-full items-center justify-between rounded-xl border p-3 text-left text-xs font-medium transition-all ${
                               active
-                                ? "border-[#1e3a5f] bg-indigo-50 text-[#1e3a5f] ring-1 ring-[#1e3a5f]"
+                                ? "border-[#095744] bg-indigo-50 text-[#095744] ring-1 ring-[#095744]"
                                 : "border-slate-200 bg-white text-slate-800 hover:bg-slate-50"
                             }`}
                           >
-                            <span><StylePreview name="Your project" option={opt} topic={topicFor(text)}/>{opt}</span>
+                            <span>
+                              <StylePreview name="Your project" option={opt} topic={topicFor(text)} />
+                              {opt}
+                            </span>
                             {active && <Check className="h-4 w-4" />}
                           </button>
                         );
@@ -381,7 +407,11 @@ export default function QuickTrialPage() {
                         <button
                           type="button"
                           disabled={quizIndex === 0}
-                          onClick={() => {setQuizIndex((i) => Math.max(0, i - 1));setQuizChoice("");setQuizCustom("")}}
+                          onClick={() => {
+                            setQuizIndex((i) => Math.max(0, i - 1));
+                            setQuizChoice("");
+                            setQuizCustom("");
+                          }}
                           className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 disabled:opacity-40"
                         >
                           Back
@@ -400,7 +430,7 @@ export default function QuickTrialPage() {
                         onClick={() =>
                           submitInteractiveQuizAnswer(quizCustom.trim() || quizChoice, "definite")
                         }
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#1e3a5f] px-4 py-2 text-xs font-semibold text-white hover:bg-[#162d4b] disabled:opacity-40"
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#095744] px-4 py-2 text-xs font-semibold text-white hover:bg-[#063e31] disabled:opacity-40"
                       >
                         Answer &amp; Adapt
                         <ArrowRight className="h-3.5 w-3.5" />
@@ -415,7 +445,9 @@ export default function QuickTrialPage() {
                     All active quiz questions answered!
                   </div>
                   <p className="text-emerald-900">
-                    Readiness reached <strong>{latest.readiness.weightedCoverage}%</strong>. Review the updated evidence and brief on the right, or click Edit Answers to test a different branch.
+                    Readiness reached <strong>{latest.readiness.weightedCoverage}%</strong>. Review the
+                    updated evidence and brief on the right, or click Edit Answers to test a different
+                    branch.
                   </p>
                   <button
                     type="button"
@@ -449,7 +481,10 @@ export default function QuickTrialPage() {
                 </div>
                 <ul className="max-h-64 space-y-2 overflow-y-auto">
                   {latest.items.map((it) => (
-                    <li key={it.id} className="rounded-lg border border-slate-100 bg-slate-50 p-2.5 text-xs">
+                    <li
+                      key={it.id}
+                      className="rounded-lg border border-slate-100 bg-slate-50 p-2.5 text-xs"
+                    >
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="font-mono font-bold text-slate-500">{it.id}</span>
                         <StatusBadge status={it.status} reason={it.reason} showWhyButton />
@@ -474,7 +509,7 @@ export default function QuickTrialPage() {
                     type="button"
                     onClick={handleQuickReply}
                     disabled={replyText.trim().length < 5}
-                    className="rounded-lg bg-[#1e3a5f] px-3 py-1.5 text-xs font-semibold text-white"
+                    className="rounded-lg bg-[#095744] px-3 py-1.5 text-xs font-semibold text-white"
                   >
                     Apply Reply
                   </button>

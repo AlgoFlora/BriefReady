@@ -44,6 +44,7 @@ export default function NewAnalysisPage() {
     if (found) {
       setName(found.projectName);
       setProjectType(found.projectType);
+      setPreview(null);
       setText(found.text);
     }
   }, [sampleId]);
@@ -66,7 +67,10 @@ export default function NewAnalysisPage() {
   const handlePasteClipboard = async () => {
     try {
       const clip = await navigator.clipboard.readText();
-      if (clip) {setText(clip);setPreview(null)}
+      if (clip) {
+        setText(clip);
+        setPreview(null);
+      }
     } catch {
       setError("Clipboard permission blocked by browser—paste manually into the text box.");
     }
@@ -82,8 +86,8 @@ export default function NewAnalysisPage() {
   const handlePreviewShield = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (!name.trim()) {
-      setError("Please enter a project name.");
+    if (name.trim().length < 2) {
+      setError("Enter at least two characters for the project name.");
       return;
     }
     if (charCount < 15) {
@@ -100,7 +104,7 @@ export default function NewAnalysisPage() {
       const res = await fetch("/api/privacy-preview", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text }),
+        body: JSON.stringify({ text: text.trim() }),
       });
       const json = (await res.json()) as PrivacyPreviewPayload & { error?: string };
       if (!res.ok) {
@@ -108,6 +112,9 @@ export default function NewAnalysisPage() {
         return;
       }
       setPreview(json);
+      requestAnimationFrame(()=>document.getElementById("privacy-review")?.scrollIntoView({block:"nearest"}));
+    } catch {
+      setError("Privacy check failed. Check your connection and retry.");
     } finally {
       setLoading(false);
     }
@@ -116,7 +123,7 @@ export default function NewAnalysisPage() {
   const handleConfirmAnalyze = async () => {
     setLoading(true);
     setError(null);
-    setProgressStage("Privacy Shield & Signal Scan...");
+    setProgressStage("Checking the request…");
     try {
       const res = await fetch("/api/projects?stream=1", {
         method: "POST",
@@ -129,7 +136,7 @@ export default function NewAnalysisPage() {
           clientName: clientName.trim(),
           projectType,
           language,
-          text,
+          text: text.trim(),
         }),
       });
 
@@ -192,19 +199,16 @@ export default function NewAnalysisPage() {
 
   return (
     <AppShell
-      requireAuth
       title="New project"
-      description="Type a message, upload a text file or try a sample."
-      breadcrumbs={[
-        { label: "Dashboard", href: "/dashboard" },
-        { label: "New Analysis" },
-      ]}
+      description="Start with the client’s own words. Review sensitive details before saving."
+      breadcrumbs={[{ label: "Dashboard", href: "/dashboard" }, { label: "New project" }]}
     >
-      <div data-walk="samples" className="mb-5 flex flex-wrap items-center gap-2">
-        <span className="text-xs font-semibold text-slate-600">Try a sample:</span>
-        {SAMPLE_REQUESTS.filter(s=>["bakery-worked","clinic"].includes(s.id)).map((s) => (
+      <div data-walk="samples" className="mb-5 flex w-fit max-w-full flex-wrap items-center gap-2">
+        <span className="text-xs font-semibold text-slate-600">Use an example</span>
+        {SAMPLE_REQUESTS.filter((s) => ["bakery-worked", "clinic"].includes(s.id)).map((s) => (
           <button
             key={s.id}
+            disabled={loading}
             type="button"
             onClick={() => loadSample(s.id)}
             className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-medium text-slate-700 hover:border-indigo-400 hover:text-indigo-900"
@@ -216,156 +220,189 @@ export default function NewAnalysisPage() {
       </div>
 
       {error && (
-        <div role="alert" className="mb-5 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900">
+        <div
+          role="alert"
+          className="mb-5 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900"
+        >
           {error}
         </div>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-[1.3fr_0.9fr]">
-        <form onSubmit={handlePreviewShield} className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <label className="block text-xs font-semibold text-slate-700">
-              Project Name *
-              <input
-                type="text"
-                required minLength={2} maxLength={120}
-                data-walk="name" value={name}
-                onChange={(e) => {setName(e.target.value);setPreview(null)}}
-                placeholder="e.g. Artisan Bakery Website"
-                className="mt-1 h-10 w-full rounded-lg border border-slate-300 px-3 text-sm font-normal"
-              />
-            </label>
-            <label className="block text-xs font-semibold text-slate-700">
-              Client Name (Optional)
-              <input
-                type="text"
-                value={clientName}
-                onChange={(e) => setClientName(e.target.value)}
-                placeholder="e.g. Maya Patel"
-                className="mt-1 h-10 w-full rounded-lg border border-slate-300 px-3 text-sm font-normal"
-              />
-            </label>
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <label className="block text-xs font-semibold text-slate-700">
-              Project Type
-              <select
-                value={projectType}
-                onChange={(e) => setProjectType(e.target.value)}
-                className="mt-1 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-normal"
-              >
-                <option value="website">Website</option>
-                <option value="mobile_app">Mobile App</option>
-                <option value="ui_ux">UI / UX Design</option>
-                <option value="ecommerce">E-Commerce</option>
-                <option value="marketing">Marketing</option>
-                <option value="custom_software">Custom Software</option>
-                <option value="other">Other</option>
-              </select>
-            </label>
-            <label className="block text-xs font-semibold text-slate-700">
-              Language
-              <select
-                value={language}
-                onChange={(e) => setLanguage(e.target.value)}
-                className="mt-1 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-normal"
-              >
-                <option value="auto">Auto-detect (English / Hinglish)</option>
-                <option value="english">English</option>
-                <option value="hinglish">Hinglish</option>
-              </select>
-            </label>
-          </div>
-
-          <div>
-            <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-              <label htmlFor="client-input-text" className="text-xs font-semibold text-slate-700">
-                Client Message / Notes *
+      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+        <form
+          onSubmit={handlePreviewShield}
+          className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs space-y-4"
+        >
+          <h2 className="text-sm font-bold"><span className="mr-2 inline-grid size-7 place-items-center rounded-full bg-indigo-50 text-indigo-800">1</span>Client request</h2>
+          <fieldset disabled={loading} className="min-w-0 space-y-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="block text-xs font-semibold text-slate-700">
+                Project name *
+                <input
+                  type="text"
+                  required
+                  minLength={2}
+                  maxLength={120}
+                  data-walk="name"
+                  value={name}
+                  onChange={(e) => {
+                    setName(e.target.value);
+                    setPreview(null);
+                  }}
+                  placeholder="e.g. Artisan Bakery Website"
+                  className="mt-1 h-10 w-full rounded-lg border border-slate-300 px-3 text-sm font-normal"
+                />
               </label>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handlePasteClipboard}
-                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+              <label className="block text-xs font-semibold text-slate-700">
+                Client name (optional)
+                <input
+                  type="text"
+                  maxLength={120}
+                  value={clientName}
+                  onChange={(e) => setClientName(e.target.value)}
+                  placeholder="e.g. Maya Patel"
+                  className="mt-1 h-10 w-full rounded-lg border border-slate-300 px-3 text-sm font-normal"
+                />
+              </label>
+            </div>
+
+            <details className="rounded-lg bg-slate-50 px-4 py-3">
+              <summary className="text-sm font-semibold">Project type and language <span className="ml-1 text-xs font-medium text-slate-600"> · {projectType.replaceAll("_"," ")} · {language==="auto"?"Auto-detect":language}</span></summary>
+            <div className="mt-3 grid gap-4 sm:grid-cols-2">
+              <label className="block text-xs font-semibold text-slate-700">
+                Project Type
+                <select
+                  value={projectType}
+                  onChange={(e) => setProjectType(e.target.value)}
+                  className="mt-1 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-normal"
                 >
-                  <ClipboardPaste className="h-3 w-3" />
-                  Paste
-                </button>
-                <button
-                  type="button"
-                  onClick={handleClear}
-                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+                  <option value="website">Website</option>
+                  <option value="mobile_app">Mobile App</option>
+                  <option value="ui_ux">UI / UX Design</option>
+                  <option value="ecommerce">E-Commerce</option>
+                  <option value="marketing">Marketing</option>
+                  <option value="custom_software">Custom Software</option>
+                  <option value="other">Other</option>
+                </select>
+              </label>
+              <label className="block text-xs font-semibold text-slate-700">
+                Language
+                <select
+                  value={language}
+                  onChange={(e) => setLanguage(e.target.value)}
+                  className="mt-1 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-normal"
                 >
-                  <Eraser className="h-3 w-3" />
-                  Clear
-                </button>
+                  <option value="auto">Auto-detect (English / Hinglish)</option>
+                  <option value="english">English</option>
+                  <option value="hinglish">Hinglish</option>
+                </select>
+              </label>
+            </div></details>
+
+            <div>
+              <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                <label htmlFor="client-input-text" className="text-xs font-semibold text-slate-700">
+                  Client message *
+                </label>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handlePasteClipboard}
+                    className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    <ClipboardPaste className="h-3 w-3" />
+                    Paste
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleClear}
+                    className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    <Eraser className="h-3 w-3" />
+                    Clear
+                  </button>
+                </div>
+              </div>
+              <label className="mb-3 block text-xs font-semibold text-indigo-800">
+                Upload a .txt file
+                <input
+                  type="file"
+                  accept=".txt,text/plain"
+                  className="block w-full mt-1 file:rounded-lg file:px-3 file:py-2 file:bg-indigo-50 file:mr-2"
+                  onChange={async (e) => {
+                    const file = e.currentTarget.files?.[0];
+                    e.currentTarget.value = "";
+                    if (!file) return;
+                    try {
+                      if (!/\.txt$/i.test(file.name) || file.size > 50000) throw Error();
+                      const value = await file.text();
+                      if (!value.trim() || value.includes("\0")) throw Error();
+                      if (value.length > 10000) {
+                        setError("Choose a file with up to 10,000 characters.");
+                        return;
+                      }
+                      setText((old) => (old.trim() ? old + "\n" + value : value));
+                      setName((old) =>
+                        old.trim() ? old : file.name.slice(0, -4).slice(0, 120).padEnd(2, "1"),
+                      );
+                      setPreview(null);
+                      setError(null);
+                    } catch {
+                      setError("Choose a non-empty .txt file with up to 10,000 characters.");
+                    }
+                  }}
+                />
+              </label>
+              <textarea
+                id="client-input-text"
+                rows={6}
+                value={text}
+                onChange={(e) => {
+                  setText(e.target.value);
+                  setPreview(null);
+                }}
+                placeholder="Paste WhatsApp messages, emails, or call notes here. You can add supporting files in the project workspace."
+                className="w-full rounded-xl border border-slate-300 p-3 text-sm leading-relaxed"
+              />
+              <div className="mt-1.5 flex flex-wrap items-center justify-between text-xs">
+                <span
+                  className={
+                    tooLong
+                      ? "font-semibold text-rose-700"
+                      : softWarn
+                        ? "font-semibold text-amber-700"
+                        : tooShort
+                          ? "text-amber-700"
+                          : "text-slate-500"
+                  }
+                >
+                  {charCount} / 10,000 characters
+                  {tooShort && " (minimum 15 characters)"}
+                  {softWarn && !tooLong && " (long input—consider splitting phases)"}
+                  {tooLong && " (exceeds 10,000 limit)"}
+                </span>
               </div>
             </div>
-            <label className="mb-3 block text-xs font-semibold text-indigo-800">Upload a .txt file
-              <input type="file" accept=".txt,text/plain" className="block w-full mt-1 file:rounded-lg file:px-3 file:py-2 file:bg-indigo-50 file:mr-2" onChange={async e=>{
-                const file=e.currentTarget.files?.[0]
-                e.currentTarget.value=""
-                if(!file)return
-                try{
-                  if(!/\.txt$/i.test(file.name)||file.size>50000)throw Error()
-                  const value=await file.text()
-                  if(!value.trim()||value.includes("\0"))throw Error()
-                  if(value.length>10000){setError("Choose a file with up to 10,000 characters.");return}
-                  setText(old=>old.trim()?old+"\n"+value:value)
-                  setName(old=>old.trim()?old:file.name.slice(0,-4).slice(0,120).padEnd(2,"1"))
-                  setPreview(null);setError(null)
-                }catch{setError("Choose a non-empty .txt file with up to 10,000 characters.")}
-              }}/>
-            </label>
-            <textarea
-              id="client-input-text"
-              rows={9}
-              value={text}
-              onChange={(e) => {
-                setText(e.target.value);
-                setPreview(null);
-              }}
-              placeholder="Paste WhatsApp messages, emails, or call notes here. You can upload PDFs, DOCX, images, or recordings inside the project workspace right after."
-              className="w-full rounded-xl border border-slate-300 p-3 text-sm leading-relaxed"
-            />
-            <div className="mt-1.5 flex flex-wrap items-center justify-between text-xs">
-              <span
-                className={
-                  tooLong
-                    ? "font-semibold text-rose-700"
-                    : softWarn
-                      ? "font-semibold text-amber-700"
-                      : tooShort
-                        ? "text-amber-700"
-                        : "text-slate-500"
-                }
-              >
-                {charCount} / 10,000 characters
-                {tooShort && " (minimum 15 characters)"}
-                {softWarn && !tooLong && " (long input—consider splitting phases)"}
-                {tooLong && " (exceeds 10,000 limit)"}
-              </span>
-            </div>
-          </div>
 
-          <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
-            <button
-              type="submit"
-              data-walk="privacy" disabled={loading || charCount < 15 || tooLong}
-              className="inline-flex items-center gap-2 rounded-xl bg-[#1e3a5f] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#162d4b] disabled:opacity-50"
-            >
-              {loading && !progressStage ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Eye className="h-4 w-4" />
-              )}
-              Check privacy
-            </button>
-          </div>
+            <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
+              <button
+                type="submit"
+                data-walk="privacy"
+                disabled={loading || name.trim().length < 2 || charCount < 15 || tooLong}
+                className="inline-flex items-center gap-2 rounded-xl bg-[#095744] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#063e31] disabled:opacity-50"
+              >
+                {loading && !progressStage ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Eye className="h-4 w-4" />
+                )}
+                Check privacy
+              </button>
+            </div>
+          </fieldset>
         </form>
 
-        <aside className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
+        <aside id="privacy-review" className="scroll-mt-20 rounded-xl border border-slate-200 bg-white p-5 shadow-xs" aria-live="polite">
           <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
             <ShieldCheck className="h-4 w-4 text-emerald-700" />
             Privacy check
@@ -373,14 +410,13 @@ export default function NewAnalysisPage() {
 
           {!preview ? (
             <div className="mt-3 rounded-xl border border-dashed border-slate-200 bg-slate-50 p-5 text-xs leading-relaxed text-slate-600">
-              Click <strong>Check privacy</strong> to check which personal details we found.
+              <p className="text-sm font-semibold text-slate-800">What happens next?</p>
+              <ol className="mt-3 space-y-3"><li>Check the preview for names, emails and phone numbers.</li><li>Save the request to create a brief and a quiz.</li><li>Review the questions before sharing the link.</li></ol>
             </div>
           ) : (
             <div className="mt-4 space-y-3 text-xs">
               <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-                <div className="font-semibold text-slate-900">
-                  Engine: {preview.provider}
-                </div>
+                <div className="font-semibold text-slate-900">Engine: {preview.provider}</div>
                 <p className="mt-1 text-slate-600">{preview.payloadNote}</p>
               </div>
 
@@ -419,7 +455,8 @@ export default function NewAnalysisPage() {
                     Check this message
                   </div>
                   <p className="mt-1">
-                    We found instructions that may change the analysis. We won’t confirm those lines automatically.
+                    We found instructions that may change the analysis. We won’t confirm those lines
+                    automatically.
                   </p>
                 </div>
               )}
@@ -431,7 +468,9 @@ export default function NewAnalysisPage() {
               )}
 
               <div>
-                <div className="mb-1 font-semibold text-slate-800">Message after hiding personal details</div>
+                <div className="mb-1 font-semibold text-slate-800">
+                  Message after hiding personal details
+                </div>
                 <pre className="max-h-40 overflow-y-auto whitespace-pre-wrap rounded-lg border border-slate-200 bg-slate-50 p-2.5 font-mono text-[11px] text-slate-700">
                   {preview.privacy.maskedText}
                 </pre>
@@ -455,9 +494,10 @@ export default function NewAnalysisPage() {
                 </button>
                 <button
                   type="button"
-                  data-walk="create" onClick={handleConfirmAnalyze}
+                  data-walk="create"
+                  onClick={handleConfirmAnalyze}
                   disabled={loading}
-                  className="inline-flex items-center gap-2 rounded-lg bg-[#1e3a5f] px-4 py-2 font-semibold text-white hover:bg-[#162d4b] disabled:opacity-60"
+                  className="inline-flex items-center gap-2 rounded-lg bg-[#095744] px-4 py-2 font-semibold text-white hover:bg-[#063e31] disabled:opacity-60"
                 >
                   {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
                   Create project

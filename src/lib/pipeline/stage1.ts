@@ -107,8 +107,9 @@ export function runSignalScan(prep: PreprocessedInput): ScanSignal[] {
     );
   }
 
+  // Preserve separators and the currency symbol in the original evidence quote.
   const moneyRegex =
-    /(?:(?:INR|Rs\.?|USD|EUR|GBP|\$|€|£)\s?\d[\d,]*(?:\.\d+)?(?:\s?[kKmMlL]|(?:\s?(?:lakhs?|crores?)))?(?:\s*-\s*(?:INR|Rs\.?|USD|EUR|GBP|\$|€|£)?\s?\d[\d,]*(?:\.\d+)?[kKmM]?)?|\b\d[\d,]*(?:k|K)\s?(?:INR|USD|EUR|GBP|budget)?\b)/g;
+    /(?:(?:INR|Rs\.?|USD|EUR|GBP|\$|€|£|₹)\s?\d+(?:,\d+)*(?:\.\d+)?(?:\s?(?:lakhs?|crores?|[kml])\b)?(?:\s*-\s*(?:INR|Rs\.?|USD|EUR|GBP|\$|€|£|₹)?\s?\d+(?:,\d+)*(?:\.\d+)?(?:\s?(?:lakhs?|crores?|[kml])\b)?)?|\b\d+(?:,\d+)*k\b(?:\s?(?:INR|USD|EUR|GBP|budget)\b)?)/gi;
   addRegexSignals(
     prep,
     moneyRegex,

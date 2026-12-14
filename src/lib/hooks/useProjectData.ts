@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useLiveRead } from "./useLiveRead";
 import type { VersionSnapshot } from "@/lib/schema";
 
 export interface ProjectDetailBundle {
@@ -38,6 +38,7 @@ export interface ProjectDetailBundle {
     id: string;
     title: string;
     new_request_text: string;
+    reviewPath?: string;
     classification: string;
     requested_by: string;
     reason: string;
@@ -52,9 +53,9 @@ export interface ProjectDetailBundle {
   }>;
   links: Array<{
     id: string;
-    quizRevision?:number;
+    quizRevision?: number;
     token_preview: string;
-    raw_token_encrypted: string | null;
+    clientToken: string | null;
     status: string;
     expires_at: string;
     revoked_at: string | null;
@@ -94,32 +95,6 @@ export interface ProjectDetailBundle {
   }>;
 }
 
-export function useProjectData(projectId: string) {
-  const [data, setData] = useState<ProjectDetailBundle | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  const reload = useCallback(async () => {
-    try {
-      const r = await fetch(`/api/projects/${projectId}`);
-      if (!r.ok) {
-        const err = (await r.json().catch(() => ({}))) as { error?: string };
-        throw new Error(err.error ?? "Failed to load project.");
-      }
-      setData((await r.json()) as ProjectDetailBundle);
-      setError(null);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to load project.");
-    } finally {
-      setLoading(false);
-    }
-  }, [projectId]);
-
-  useEffect(() => {
-    void reload();
-    const timer=setInterval(()=>{if(!document.hidden)void reload()},6000)
-    return ()=>clearInterval(timer)
-  }, [reload]);
-
-  return { data, loading, error, reload };
+export function useProjectData(projectId: string, history=false) {
+ return useLiveRead<ProjectDetailBundle>(`/api/projects/${encodeURIComponent(projectId)}${history?"":"?history=latest"}`, "Could not load the project. Refresh to retry.");
 }

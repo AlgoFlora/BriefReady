@@ -1,3 +1,4 @@
+import { hosted, maxUploadMB, MAX_UPLOAD_BYTES } from "../uploadLimits";
 import mammoth from "mammoth";
 
 export interface ExtractedMediaResult {
@@ -25,7 +26,7 @@ const ALLOWED_EXTENSIONS = new Set([
   ".webm",
 ]);
 
-export const MAX_UPLOAD_BYTES = 15 * 1024 * 1024; // 15 MB
+export { MAX_UPLOAD_BYTES } from "../uploadLimits";
 
 export function validateUploadFile(params: {
   filename: string;
@@ -37,10 +38,13 @@ export function validateUploadFile(params: {
     return { ok: false, error: "File is empty." };
   }
   if (params.sizeBytes > MAX_UPLOAD_BYTES) {
-    return { ok: false, error: "File exceeds the 15 MB limit." };
+    return { ok: false, error: `File exceeds the ${maxUploadMB} MB limit.` };
   }
   const lower = params.filename.toLowerCase();
   const ext = lower.includes(".") ? `.${lower.split(".").pop()}` : "";
+  if (hosted && ![".txt", ".md", ".pdf", ".docx"].includes(ext)) {
+    return { ok: false, error: "Upload TXT, MD, PDF or DOCX here. For a photo or recording, paste the text or transcript." };
+  }
   if (!ALLOWED_EXTENSIONS.has(ext)) {
     return {
       ok: false,

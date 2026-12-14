@@ -25,6 +25,6 @@ export async function POST(req: NextRequest) {
     provider: getActiveLlmProviderName(),
     payloadNote: isLlmConfigured()
       ? `Masked text, numbered excerpts, decision categories and ambiguous terms may be processed by ${getActiveLlmProviderName()}. Please check for missed personal details.`
-      : "No external AI API key is configured. BriefReady will run 100% locally in Deterministic Offline Mode (zero external transmission).",
+      : "Analysis runs on this server without a hosted AI provider. Saving a project stores the original message.",
   });
 }

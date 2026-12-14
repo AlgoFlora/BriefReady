@@ -7,7 +7,7 @@ import {
   saveSnapshotToProject,
 } from "@/lib/db/repositories";
 import { curateQuestions } from "@/lib/pipeline/stage7";
-import { getSessionUser } from "@/lib/security/auth";
+import { getWorkspace } from "@/lib/security/workspace";
 import { readBoundedJson } from "@/lib/security/request-guard";
 
 const QuestionsActionSchema = z.discriminatedUnion("action", [
@@ -25,10 +25,7 @@ const QuestionsActionSchema = z.discriminatedUnion("action", [
 ]);
 
 export async function POST(req: NextRequest) {
-  const user = await getSessionUser();
-  if (!user) {
-    return NextResponse.json({ error: "Authentication required." }, { status: 401 });
-  }
+  const workspace = await getWorkspace();
   const body = await readBoundedJson(req);
   if (!body.ok) return body.response;
 
@@ -38,18 +35,20 @@ export async function POST(req: NextRequest) {
   }
 
   const act = parsed.data;
-  const project = getProjectForWorkspace(act.projectId, user.workspaceId);
+  const project = await getProjectForWorkspace(act.projectId, workspace.workspaceId);
   if (!project) {
     return NextResponse.json({ error: "Project not found." }, { status: 404 });
   }
 
-  const latest = getLatestSnapshot(project.id);
+  const latest = await getLatestSnapshot(project.id);
   if (!latest) {
     return NextResponse.json({ error: "No snapshot found." }, { status: 404 });
   }
 
   let nextQuestions = latest.questions;
   if (act.action === "update_question") {
+    if (!latest.questions.some((q) => q.id === act.questionId))
+      return NextResponse.json({ error: "Question not found." }, { status: 404 });
     nextQuestions = latest.questions.map((q) => {
       if (q.id !== act.questionId) return q;
       return {
@@ -63,9 +62,7 @@ export async function POST(req: NextRequest) {
             }
           : q.tones,
         selectedForClient:
-          act.selectedForClient !== undefined
-            ? act.selectedForClient
-            : q.selectedForClient,
+          act.selectedForClient !== undefined ? act.selectedForClient : q.selectedForClient,
       };
     });
   } else if (act.action === "regenerate") {
@@ -79,16 +76,21 @@ export async function POST(req: NextRequest) {
         language: project.language,
         projectName: project.name,
       },
-      latest.hiddenDecisions
+      latest.hiddenDecisions,
     );
   }
 
-  const nextSnap = { ...latest, n:latest.n+1, createdAt:new Date().toISOString(), questions: nextQuestions };
-  saveSnapshotToProject(project.id, nextSnap);
-  logAudit({
-    workspaceId: user.workspaceId,
+  const nextSnap = {
+    ...latest,
+    n: latest.n + 1,
+    createdAt: new Date().toISOString(),
+    questions: nextQuestions,
+  };
+  await saveSnapshotToProject(project.id, nextSnap);
+  await logAudit({
+    workspaceId: workspace.workspaceId,
     projectId: project.id,
-    actorId: user.userId,
+    actorId: workspace.workspaceId,
     actorType: "owner",
     action: `questions_${act.action}`,
     detail: `Updated Question Studio (${act.action})`,
@@ -96,4 +98,3 @@ export async function POST(req: NextRequest) {
 
   return NextResponse.json({ snapshot: nextSnap });
 }
-
