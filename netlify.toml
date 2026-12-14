@@ -1,3 +1,4 @@
+# Deploy the full Next.js app, including API routes, from the repository root.
 [build]
   command = "npm run build"
   publish = ".next"
